@@ -34,6 +34,17 @@ public enum ShowName {
             .max(by: { $0.end < $1.end })
     }
 
+    /// How long a show named by the Stage Timer goes on in the same folder.
+    public static let sameNight: TimeInterval = 8 * 3600
+
+    /// The start a show named `title` already has tonight, so a second
+    /// Start lands in the same folder.
+    public static func carried(_ shows: [ShowRecord], title: String, mode: Mode, now: Date) -> Date? {
+        shows.filter { $0.title == title && $0.kind == mode && $0.showStart != nil
+            && abs(now.timeIntervalSince($0.started)) < sameNight }
+            .max { $0.started < $1.started }?.showStart
+    }
+
     /// An event title as a show name: no emojis, nothing in square brackets,
     /// no separators left dangling at the ends.
     public static func clean(_ title: String) -> String {

@@ -144,4 +144,5 @@ What the tour cannot show: the live camera picture, sheets and menus that open o
 
 - A new colour or size goes into `Brand` first, with a line in this file.
 - A new part goes into `Design.swift` when a second screen needs it.
-- Settings stay a plain system form; it only takes the yellow tint.
+- Settings stay a plain system form; it only takes the yellow tint. The Stage Timer rows (switch, state of the link, scan, address) are plain form rows too.
+- Before Start the status band's show capsule holds the name loaded on the Stage Timer, so the link is seen to work without opening Settings.

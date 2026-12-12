@@ -73,6 +73,9 @@ final class Show: ObservableObject {
     let camera = Camera()
     let store: ShowStore
     let diary: Diary
+    let timer: StageTimer
+    /// What the timer last said, to log only a change.
+    private var timerSaid = ""
     let zoomStops = Camera.zoomStops()
     private let listener = Listener()
     private let locator = Locator()
@@ -112,7 +115,41 @@ final class Show: ObservableObject {
     private var most: Int { hot ? 3 : 6 }
     private let gap: Duration = .milliseconds(280)
 
-    init(store: ShowStore, diary: Diary) { self.store = store; self.diary = diary }
+    init(store: ShowStore, diary: Diary, timer: StageTimer) {
+        self.store = store; self.diary = diary; self.timer = timer
+        timer.changed = { [weak self] in self?.heardTimer() }
+    }
+
+    /// The Stage Timer said something new: who is on stage goes to the
+    /// mode and into the log. Between shows, a show whose photos have no
+    /// names yet gets them from the timer's log.
+    private func heardTimer() {
+        let act = timer.onStage()
+        director.onStage = act
+        guard let show = record else {
+            if timer.live { nameLate() }
+            return
+        }
+        let said = "\(timer.link.rawValue)/\(act?.slot ?? "")"
+        guard said != timerSaid else { return }
+        timerSaid = said
+        store.log(show, "timer", ["link": timer.link.rawValue, "slot": act?.slot ?? "", "on": act?.tag ?? "",
+                                  "role": act?.role ?? "", "screen": timer.answer?.screen ?? "",
+                                  "offset_ms": Int(timer.offset)])
+    }
+
+    /// Shows of the last day and a half (as long as the timer keeps its
+    /// log) whose photos have no names yet get them now.
+    private func nameLate() {
+        guard let answer = timer.answer, !answer.log.isEmpty else { return }
+        for var show in store.shows where show.id != record?.id && Date().timeIntervalSince(show.started) < 36 * 3600
+            && show.photos.contains(where: { $0.act == nil }) {
+            let named = Onstage.fill(&show.photos, log: answer.log, offset: timer.offset)
+            guard named > 0 else { continue }
+            store.save(show)
+            store.note(show, "timer_named", ["photos": named, "late": true, "offset_ms": Int(timer.offset)])
+        }
+    }
 
     var active: Bool { phase != .idle }
     /// The show being recorded into; it cannot be deleted meanwhile.
@@ -144,7 +181,10 @@ final class Show: ObservableObject {
         // started before; laughs and seats count on from there.
         director = Directors.make(Mode.ready(mode))
         director.stage = stage ?? .middle
-        let begun = store.begin(diary.show(), mode: director.mode)
+        let fromTimer = timer.showName
+        director.onStage = timer.onStage()
+        timerSaid = ""
+        let begun = store.begin(diary.show(), named: fromTimer, mode: director.mode)
         let show = begun.show
         record = show
         laughs = show.laughs; kept = show.photos.count; added = 0
@@ -174,6 +214,7 @@ final class Show: ObservableObject {
         store.log(show, "start", ["sensitivity": sensitivity.rawValue, "zoom": zoom, "keep": keepPerLaugh,
                                   "limit": photoLimit, "battery": battery,
                                   "show": show.title ?? "", "carried_on": begun.carriedOn,
+                                  "name_from": fromTimer != nil ? "timer" : (show.title == nil ? "none" : "calendar"),
                                   "position": position, "mode": director.mode.rawValue])
         logSettings(show)
         Task { await self.findPlace() }
@@ -195,6 +236,7 @@ final class Show: ObservableObject {
                      "gate_memory": gate.memory, "gate_music_on": gate.musicOn, "gate_speech_on": gate.speechOn,
                      "gate_music_off": gate.musicOff, "gate_speech_off": gate.speechOff, "gate_talk": gate.talk,
                      "gate_longest_hold": gate.longestHold,
+                     "timer_on": timer.on, "timer_link": timer.link.rawValue, "timer_offset_ms": Int(timer.offset),
                      "still_every": Study.stillEvery, "still_side": Study.stillSide, "shot_side": Study.shotSide]) { _, new in new }
         lines.merge(director.lines) { _, new in new }
         lines.merge(camera.kit) { _, new in new }
@@ -288,6 +330,12 @@ final class Show: ObservableObject {
         readHealth()
         show.ended = Date()
         show.laughs = laughs
+        // Photos taken while the timer did not answer get their names from
+        // its log as last heard. No waiting for the tablet here.
+        if let answer = timer.answer {
+            let named = Onstage.fill(&show.photos, log: answer.log, offset: timer.offset)
+            if named > 0 { store.log(show, "timer_named", ["photos": named, "late": false, "offset_ms": Int(timer.offset)]) }
+        }
         store.save(show)
         store.log(show, "stop", ["laughs": laughs, "kept": show.photos.count, "battery": battery])
         store.closeLog(show)
@@ -730,11 +778,15 @@ final class Show: ObservableObject {
         guard var show = record else { return nil }
         let stamp = DateFormatter()
         stamp.dateFormat = "HHmmss-SSS"
-        let name = [keeper.prefix, stamp.string(from: Date()), keeper.suffix].compactMap { $0 }.joined(separator: "_")
-        let photo = PhotoRecord(id: name, laugh: laugh, taken: Date(), score: keeper.score,
+        // With the timer linked a performer's photos carry their tag, not a number.
+        let act = timer.onStage()
+        let prefix = keeper.prefix.map { act?.tag ?? $0 }
+        let name = [prefix, stamp.string(from: Date()), keeper.suffix].compactMap { $0 }.joined(separator: "_")
+        var photo = PhotoRecord(id: name, laugh: laugh, taken: Date(), score: keeper.score,
                                 laughing: keeper.laughing, faces: keeper.faces, stars: keeper.stars, position: position,
                                 tilt: steady.tilt.map { ($0 * 10).rounded() / 10 },
                                 who: keeper.who, cut: keeper.cut, frame: keeper.frame, cue: keeper.cue)
+        photo.act = act
         do {
             try store.write(data, for: photo, in: show)
         } catch {

@@ -192,7 +192,11 @@ public enum LookEngine {
         if photo.laughing > 0 { words.append("laughing") }
         if photo.laughing >= 3 { words.append("big laugh") }
         if photo.byHand { words.append("by hand") }
-        if show.kind == .comedian { words.append(Roster.label(photo.who)) }
+        if show.kind == .comedian { words.append(Roster.label(photo)) }
+        if let act = photo.act {
+            words.append(act.name)
+            if !act.handle.isEmpty { words.append("@" + act.handle) }
+        }
         if let cut = photo.cut { words.append(cut.rawValue) }
         if let cue = photo.cue, cue != .hand { words.append(cue.rawValue) }
         if let position = photo.position { words.append("position \(position)") }
@@ -209,10 +213,11 @@ public enum LookEngine {
         if let place = show.place, !place.isEmpty { parts.append(place) }
         parts.append(time.string(from: photo.taken))
         if show.kind == .comedian {
-            parts.append(([Roster.label(photo.who)] + (photo.cut.map { [$0.rawValue] } ?? [])).joined(separator: " "))
+            parts.append(([photo.act?.credit ?? Roster.label(photo.who)] + (photo.cut.map { [$0.rawValue] } ?? [])).joined(separator: " "))
         } else if !photo.byHand {
             parts.append("laugh \(photo.laugh), \(photo.laughing) laughing, score \(String(format: "%.2f", photo.score))")
         }
+        if show.kind != .comedian, let act = photo.act { parts.append("on stage: " + act.credit) }
         return parts.joined(separator: ", ")
     }
 }

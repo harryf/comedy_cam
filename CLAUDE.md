@@ -1,6 +1,6 @@
 # Comedy Cam
 
-An iPhone app for IN YOUR FACE Comedy shows, called Crowd Camera until 12 December 2026. It has two modes, chosen on the welcome screen the app opens with. Crowd mode: the phone stands by the stage facing the crowd, hears laughter, shoots a burst per laugh and keeps the photos with the best laughing faces. Comedian mode (0.8.0, first version, untried on a stage): the phone stands upright at the back and faces the stage, follows whoever stands at the marked place, shoots on laughs, act-outs, pulled faces and in between, and keeps the best close and wide pictures of each performer. After the show the photos get a look and are sent to the Mac in one go; a copy into a Photos album is optional. A show can take its name from a calendar event. The photos are for the website's moments and for Meta ads. The Stage Timer link for real names is not built; `PLAN.md` (local only) has the wider plan.
+An iPhone app for IN YOUR FACE Comedy shows, called Crowd Camera until 12 December 2026. It has two modes, chosen on the welcome screen the app opens with. Crowd mode: the phone stands by the stage facing the crowd, hears laughter, shoots a burst per laugh and keeps the photos with the best laughing faces. Comedian mode (0.8.0, first version, untried on a stage): the phone stands upright at the back and faces the stage, follows whoever stands at the marked place, shoots on laughs, act-outs, pulled faces and in between, and keeps the best close and wide pictures of each performer. After the show the photos get a look and are sent to the Mac in one go; a copy into a Photos album is optional. A show can take its name from a calendar event. The photos are for the website's moments and for Meta ads. The Stage Timer link (0.11.0) gives the show's name and who is on stage; it is tested on the Mac and unproven with the tablet. `PLAN.md` (local only) has the wider plan.
 
 The GitHub repo is `harryf/comedy_cam` (renamed 12 December 2026). The folder on the Mac (`crowd_camera`) and the bundle id (`ch.inyourfacecomedy.crowdcamera`) still carry the old name. The bundle id stays so the app on the phone keeps its shows and settings.
 
@@ -37,7 +37,7 @@ Harry has no paid Apple developer account. The app is signed with his free Apple
 ## Commands
 
 ```sh
-scripts/test.sh                                   # tests (146)
+scripts/test.sh                                   # tests (156)
 swift run camlab listen <audio> --csv out.csv   # laughs the phone would hear
 swift run camlab auto out.csv [--scale 0.6]     # replay the automatic level
 swift run camlab replay lab-out/corpus/*.csv --quiet   # automatic level and music gate over many recordings
@@ -49,6 +49,7 @@ swift run camlab wear <photo>...                # comedian mode: how alike the p
 swift run camlab learn lab-out/shows/*          # per show: photos by trigger and their fate, passed over, near misses, score against the verdicts
 scripts/install.sh                                # build, sign, install on the plugged in iPhone
 scripts/selftest.sh [comedian|crowd] [aim [back]]|crowd] [aim]              # phone unlocked: start a show, stop at 4 s, print stop time, screen stalls and what was written for learning
+scripts/selftest.sh timer [address]               # phone unlocked: look for the Stage Timer on the WiFi, ask it once, print what came back
 scripts/selftest.sh probe [cams]                  # phone unlocked: one camera call at a time, or every camera alone; says if the screen is being recorded or mirrored (which blanks the camera on iOS 27)
 scripts/icon.sh <logo.png>                        # draw the app icon again from the round logo, 1000 px or more (ImageMagick)
 scripts/tour.sh [folder]                          # phone unlocked: a picture of every screen with made-up shows, copied to lab-out/tour
@@ -77,6 +78,9 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 - Nothing may light up or make a sound during a show: no flash, no audio playback, screen dark.
 - Never delete from the Photos library without iOS asking the user. Weeding happens in the app's own show folder.
 - A show folder with photos is deleted only after the user confirms. An empty one goes at Stop without asking.
+- The Stage Timer is read only: `GET /api/state` and nothing else, no `c=` and no key. Its API is `docs/api.md` in `~/Code/personal/comedy_timer`; rely only on the fields named there. A pairing key (in the tablet's QR code) is never stored, logged or printed: `TimerAddress.parse` keeps host and port only.
+- Nothing may wait for the tablet: no call to it on the way through Start, Stop or a burst. `StageTimer` follows it in its own task and the show reads what was last heard.
+- Test lineups in the repo carry made-up names.
 - The calendar is read only (`App/Shared/Diary.swift`). No code may write, change or delete an event.
 - No Team ID, device id or email in the repo. `install.sh` reads the team from Xcode's settings; `Local.xcconfig` (ignored) can override.
 - The repo is public. `lab-out/` and audience photos stay out of it.
@@ -100,6 +104,12 @@ I can run the tests, the lab, an iOS compile, an install and a launch (`xcrun de
 - Ad results: `bun script/meta-insights.ts --days 90` in `~/Code/personal/inyourfacecomedy` (read only) writes `script/meta-out/insights-<date>.json`; ad pictures are in `meta-ads/creative/bank/<set>/<id>-post.png`, their photos named in `meta-ads/bank/*.yml`.
 
 ## State on 12 December 2026
+
+### The Stage Timer link (0.11.0, 12 Dec)
+
+Harry: the timer is a better source of truth than the calendar, for the show's name and for who is on stage. Built: `Sources/CamCore/Shared/Lineup.swift` (`TimerAnswer` read leniently by hand, `Onstage.who` and `fill`, `Act` with `tag` and `key`, `TimerAddress`), `App/Shared/StageTimer.swift` (`StageTimer` follows the tablet with the long poll; `Finder` finds it by Bonjour and resolves to IPv4; `CodeScanner` reads the drawer's QR code), `Support/Info.plist` (merged into the generated one: `NSBonjourServices`, the local network text, `NSAllowsLocalNetworking`). `Show` takes the timer's show name at Start (`ShowStore.begin(named:)`), stamps every kept photo with `act`, hands `Director.onStage` to the mode, logs `timer` lines on a change, and fills names from the log at Stop and when the link comes back (`nameLate`, shows of the last 36 hours). In comedian mode the timer's performer replaces the clothing number for naming, the allowance and the weeding (`Billing` by key, `Roster.person`); clothing still gates the cues. The setting is off until switched on under the gear, so the local network prompt comes at a chosen moment.
+
+Proven: 156 tests on the Mac; on the 15 Pro Max `selftest.sh timer 192.168.8.1:80` got an HTTP answer from a local address (so the transport rule and the permission hold), and the usual self-tests pass. Not proven, because the tablet was not on the network (no Bonjour advert seen from the Mac either, which is also the timer's open C81): finding it, following it, names during a show, the QR scan, the settings rows (`ISA.md` C152 to C157). Known gaps: when the link drops mid set, comedian mode falls back to a clothing number for that stretch, so the performer can end up with more than their allowance until the weeding sees the names; two bodies on stage are still one; the crowd photos' file names do not carry the name (keywords and caption do).
 
 ### The 18 Pro's black camera (12 Dec): screen sharing from Xcode's Device Hub
 

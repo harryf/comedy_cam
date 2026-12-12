@@ -103,6 +103,7 @@
       <li><a href="#camera">The camera and the burst</a></li>
       <li><a href="#motion">Standing still, and moved</a></li>
       <li><a href="#name">Naming the show</a></li>
+      <li><a href="#timer">The Stage Timer link</a></li>
       <li><a href="#folder">Where a show lives</a></li>
     </ul>
   </div>
@@ -352,7 +353,7 @@
 
 <h2 id="name">Naming the show</h2>
 <div class="meta"><span><b>Frameworks:</b> EventKit, Foundation</span><span><b>Code:</b> <a href="https://github.com/harryf/comedy_cam/blob/main/Sources/CamCore/Shared/ShowName.swift">CamCore/Shared/ShowName.swift</a>, <a href="https://github.com/harryf/comedy_cam/blob/main/App/Shared/Diary.swift">App/Shared/Diary.swift</a>, <a href="https://github.com/harryf/comedy_cam/blob/main/App/Shared/ShowStore.swift">App/Shared/ShowStore.swift</a> (<code>begin</code>)</span></div>
-<p>A show's folder can take its name from a calendar. Settings lists the phone's calendars (<code>EKEventStore.calendars(for: .event)</code>, full access asked once) and stores the chosen one's identifier, with its title as a fallback because identifiers can change after a sync. Nothing is tied to one calendar, and the app only reads.</p>
+<p>With the <a href="#timer">Stage Timer</a> linked, the show loaded on the tablet names the folder and the calendar is only asked for the start time. Without it, a show's folder can take its name from a calendar. Settings lists the phone's calendars (<code>EKEventStore.calendars(for: .event)</code>, full access asked once) and stores the chosen one's identifier, with its title as a fallback because identifiers can change after a sync. Nothing is tied to one calendar, and the app only reads.</p>
 <p>At Start, <code>Diary</code> fetches the chosen calendar's events of the day before and after, drops all-day and cancelled ones, and hands them to <code>ShowName.match</code>:</p>
 <ol>
   <li>An event that is running now wins.</li>
@@ -365,6 +366,27 @@
 <h3>What to adjust</h3>
 <ul>
   <li><code>ShowName.before</code> and <code>after</code>, the slack of 1 and 2 hours.</li>
+</ul>
+
+<h2 id="timer">The Stage Timer link</h2>
+<div class="meta"><span><b>Frameworks:</b> Network (Bonjour), Foundation (URLSession), VisionKit (QR code)</span><span><b>Code:</b> <a href="https://github.com/harryf/comedy_cam/blob/main/Sources/CamCore/Shared/Lineup.swift">CamCore/Shared/Lineup.swift</a> (<code>TimerAnswer</code>, <code>Onstage</code>, <code>Act</code>, <code>TimerAddress</code>), <a href="https://github.com/harryf/comedy_cam/blob/main/App/Shared/StageTimer.swift">App/Shared/StageTimer.swift</a> (<code>StageTimer</code>, <code>Finder</code>, <code>CodeScanner</code>)</span></div>
+<p>The shows run a second app, the Stage Timer: a tablet that shows comedians their clock. It knows which show is loaded and who is on stage, and it keeps a log of every set with start and end. Comedy Cam reads that, and only reads: one address, <code>GET /api/state</code>, no key, no change, and it does not count itself as a remote.</p>
+<p><b>Finding the tablet.</b> The tablet advertises itself on the WiFi as <code>_stagetimer._tcp</code>. <code>Finder</code> browses for it with <code>NWBrowser</code> and opens a short connection to learn the address, so nothing has to be set up. Some networks hide devices from each other. For those the address can be typed in Settings or scanned from the QR code in the tablet's drawer (<code>DataScannerViewController</code>). <code>TimerAddress.parse</code> keeps host and port and drops the rest: the pairing key in that code is for the timer's remotes and is never stored here.</p>
+<p><b>Following.</b> Once found, the app asks with <code>?wait=&lt;version&gt;</code>: the tablet holds the answer up to 8 seconds until the show changes, so the app hears of a new comedian within a moment at next to no cost. Each answer carries the tablet's clock. The difference to the phone's clock is kept (<code>TimerAnswer.offset</code>), so the two need not agree.</p>
+<p><b>What it gives.</b></p>
+<ul>
+  <li>The show's name, for the folder and the album. It wins over the calendar. A second Start the same night under the same name goes on in the same folder (<code>ShowName.carried</code>).</li>
+  <li>In comedian mode, who is on stage. The performer is whoever the timer says: photos are named after them (<code>bo.example_211432-123_close</code>, the Instagram handle, else the website name, else the name), the allowance of close and wide pictures is counted per person from the timer, and the status line shows the name. Clothing still gates the triggers, so a host walking through a set sets nothing off. A host is one person over all their spots; a comedian on twice counts twice.</li>
+  <li>In crowd mode, each photo notes who was on stage when the room laughed. It goes into the photo's keywords and caption.</li>
+</ul>
+<p><b>When the tablet does not answer.</b> A show never waits for it. An answer older than 25 seconds says nothing about now: comedian mode falls back to numbers by clothing, and the photos stay unnamed for the moment. At Stop, and whenever the tablet answers again within 36 hours (as long as it keeps its log), <code>Onstage.fill</code> matches every unnamed photo's time against the log and gives it its name. A photo that was numbered keeps its file on the phone and takes the name when it is shared (<code>Roster.stem</code>).</p>
+<h3>Checked against</h3>
+<p>The reading of answers, the clock offset, the matching and the address rule are tested on the Mac with a made-up lineup. On the phone the self-test (<code>scripts/selftest.sh timer</code>) showed that a call to a local address goes through. The tablet was not on the network when this was built, so finding it, following it and names on real photos are not proven.</p>
+<h3>What to adjust</h3>
+<ul>
+  <li><code>StageTimer.fresh</code>, 25 seconds: how old an answer may be and still say who is on stage now.</li>
+  <li><code>Onstage.longest</code>, 3 hours: a set left open longer names nobody.</li>
+  <li><code>ShowName.sameNight</code>, 8 hours: how long a second Start goes on in the same folder.</li>
 </ul>
 
 <h2 id="folder">Where a show lives</h2>
@@ -559,7 +581,7 @@ photo score = (worth₁ + 0.8·worth₂ + 0.6·worth₃ + 0.4·worth₄)
 
 <h2 id="who">Who is who</h2>
 <div class="meta"><span><b>Frameworks:</b> Core Image (chest colours)</span><span><b>Code:</b> <a href="https://github.com/harryf/comedy_cam/blob/main/Sources/CamCore/Comedian/Acts.swift">CamCore/Comedian/Acts.swift</a> (<code>Wear</code>, <code>Acts</code>), <a href="https://github.com/harryf/comedy_cam/blob/main/Sources/CamCore/Comedian/Roster.swift">CamCore/Comedian/Roster.swift</a> (<code>Billing</code>)</span></div>
-<p>The lineup is not known to the app yet (the Stage Timer link comes later), so performers are numbered in the order of their first kept photo (<code>Billing</code>): <code>comedian-01</code>, <code>comedian-02</code>. Whoever sets up the phone or walks across the stage gets no number. <code>Wear</code> reads the colours of the head (hair, a cap, a bald head), the chest and the thighs (per part eight colours round the wheel and four greys), laid on the body's joints so that an arm thrown out does not move them, and <code>Acts</code> weighs two seconds of looks: under 0.78 overlap with the current person for three seconds on end (<code>patience</code>) it is somebody else, and over 0.82 overlap with somebody seen before it is that person again, so the host keeps one number all night. The lines come from a home test with two people in dark tops: the chest alone could not tell them apart (0.9 overlap), all three parts could (the same person 0.81 to 0.97, the two 0.67 to 0.75). That is eight frames in one room; a stage with coloured light will move them. This is colour, not faces, it says nothing about who somebody is, and it is not kept after the show. Two performers dressed alike from head to knee will share a number.</p>
+<p>With the <a href="#timer">Stage Timer</a> linked and answering, the timer says who is on stage and this section only gates the triggers. Without it the lineup is not known, so performers are numbered in the order of their first kept photo (<code>Billing</code>): <code>comedian-01</code>, <code>comedian-02</code>. Whoever sets up the phone or walks across the stage gets no number. <code>Wear</code> reads the colours of the head (hair, a cap, a bald head), the chest and the thighs (per part eight colours round the wheel and four greys), laid on the body's joints so that an arm thrown out does not move them, and <code>Acts</code> weighs two seconds of looks: under 0.78 overlap with the current person for three seconds on end (<code>patience</code>) it is somebody else, and over 0.82 overlap with somebody seen before it is that person again, so the host keeps one number all night. The lines come from a home test with two people in dark tops: the chest alone could not tell them apart (0.9 overlap), all three parts could (the same person 0.81 to 0.97, the two 0.67 to 0.75). That is eight frames in one room; a stage with coloured light will move them. This is colour, not faces, it says nothing about who somebody is, and it is not kept after the show. Two performers dressed alike from head to knee will share a number.</p>
 <p><b>An empty stage is a hint.</b> When nobody has stood at the mark for a second and a half and somebody then appears, it is often a hand-over (<code>Acts.pause</code>). It is not proof, since a comedian may step off and come back within a set. So the hint only takes away the benefit of the doubt: whoever appears is judged on their first two seconds alone, and has to match the last person plainly (0.82) to keep that number; anything less is somebody else at once, without the three seconds of patience. A zoom move in that moment no longer hands the newcomer the last person's clothes.</p>
 <p><b>Everybody goes home with pictures.</b> A comedian with a still face and quiet hands sets off no trigger. So each performer is owed three close and three wide pictures (<code>Roster.least</code>): their first photo comes three seconds after they are known, and while they are short the in-between photo comes every 7 seconds, not every 20, and whatever shows them is kept, also under the usual line. The hurry ends when they have their six, or after two and a half minutes on stage.</p>
 <p>A burst taken in the three seconds of doubt waits for the answer (four seconds at most) before its photos are named, so the first pictures of a new act carry the new number.</p>
@@ -698,6 +720,7 @@ scripts/test.sh                                      # 122 tests</code></pre>
 <h2 id="open">Not proven yet</h2>
 <ul>
   <li>No real show has been shot in either mode. Crowd mode's first version worked in a living room. Comedian mode has had one home test of 30 seconds. Since then both are tested on the Mac, and on the phone by a self-test that starts and stops a show.</li>
+  <li>The Stage Timer link with a real tablet: finding it on the WiFi, the QR code, names on photos during a show and afterwards from the log.</li>
   <li>Show names from a calendar, carrying on in the same folder, and the delete after sharing: tested as logic on the Mac, not yet seen on a phone.</li>
   <li>Battery life over a two and a half hour show is unmeasured. The log records the drain.</li>
   <li>How the 1/60 s shutter cap looks in a truly dark room.</li>
@@ -715,7 +738,7 @@ scripts/test.sh                                      # 122 tests</code></pre>
 </main>
 
 <footer>
-  <p>Comedy Cam 0.10.0, December 2026. Source: <a href="https://github.com/harryf/comedy_cam">github.com/harryf/comedy_cam</a>. How it looks: <a href="https://github.com/harryf/comedy_cam/blob/main/DESIGN.md">DESIGN.md</a>. Audience members are told when they buy tickets that photos may be taken, and photos are deleted on request.</p>
+  <p>Comedy Cam 0.11.0, December 2026. Source: <a href="https://github.com/harryf/comedy_cam">github.com/harryf/comedy_cam</a>. How it looks: <a href="https://github.com/harryf/comedy_cam/blob/main/DESIGN.md">DESIGN.md</a>. Audience members are told when they buy tickets that photos may be taken, and photos are deleted on request.</p>
 </footer>
 
 </body>

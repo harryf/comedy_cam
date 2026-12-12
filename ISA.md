@@ -1,6 +1,6 @@
 ---
 phase: climbing
-progress: 90/159
+progress: 93/167
 task: iPhone app photographing comedy shows: the laughing audience (built), the comedian (next)
 slug: crowd-camera
 project: crowd-camera
@@ -187,6 +187,14 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 - [ ] C144: Two performers in dark tops get two numbers, and one performer keeps one through gestures. Probe: a home test with two people, pulled; `acts` in the looks.
 - [ ] C145: A performer who stands still with a blank face has at least three close and three wide pictures after a minute. Probe: pulled show, photos per number.
 - [x] C146: On the stored frames of the sixth home test the new reading tells the two apart. Probe: `camlab wear`, 12 Dec 15:50: same person 0.81 to 0.97, the two 0.67 to 0.75.
+- [x] C158: The timer's answer is read leniently, a photo's time is matched to a set through the clock offset, only host and port of an address are kept, and a performer named by the timer is weeded as one. Probe: `scripts/test.sh`, LineupTests, 12 Dec 17:10 (156 tests).
+- [x] C159: The phone may call a local address over plain HTTP. Probe: `scripts/selftest.sh timer 192.168.8.1:80` on the 15 Pro Max, 12 Dec 17:05: HTTP 200.
+- [ ] C157: The app never sends anything but `GET /api/state` to the tablet and never stores a key (anti claim). Probe: grep of `StageTimer.swift` for other paths; the tablet's remote count stays the same while the app follows.
+- [x] C156: A show never waits for the tablet (anti claim). Probe: self-test on the 15 Pro Max with the timer on and an address that does not answer, 12 Dec 17:15: running at 4 s, Stop in 11 ms. Not tried: the tablet going away in the middle of a show.
+- [ ] C155: Photos taken while the tablet did not answer get their names at Stop or when it answers again. Probe: a show with WiFi off on the phone, then on; pulled `show.json`.
+- [ ] C154: In comedian mode with the timer linked, photos are named after the person on stage and each person gets their own allowance. Probe: a home test with two names on the tablet, pulled.
+- [ ] C153: With the timer linked, a show takes the name loaded on the tablet, shown before Start in the status band. Probe: Harry's eyes and the show's folder name.
+- [ ] C152: With "Use the Stage Timer" on and the tablet on the same WiFi, the app finds it by itself; failing that, by the scanned QR code or a typed address. Probe: `scripts/selftest.sh timer` and the Tablet row in Settings.
 - [ ] C151: On the iPhone 18 Pro the camera keeps its picture through Aim, a show and afterwards in Apple's Camera app, for ten minutes of use. Probe: Harry's eyes after the cause in CLAUDE.md (open fault, 12 Dec) is found and fixed. Cause found 12 Dec 16:45: Xcode's Device Hub was sharing the phone's screen, and iOS 27 blanks every camera while the screen is captured (probe: all 7 cameras flat with `isCaptured` true; 15 Pro Max live with false). Harry stopped the sharing and saw the picture come back. 16:50 with sharing off: `probe cams` reads not captured, 14 of 14 live. Still open: ten minutes of use.
 - [ ] C150: Comedian mode never shows on its side and crowd mode never upright, also after closing Settings, Shows or a review. Probe: Harry turns the phone in each state.
 - [ ] C149: The app opens upright on the welcome screen however the phone is held, and a tap on a mode turns the screen to that mode's way up. Probe: Harry's eyes on both phones.
@@ -223,6 +231,7 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 
 ## Decisions
 
+- 2026-12-12 Stage Timer link (Harry: "We need a good approach to connect the IYF Cam app to the comedy timer - perhaps it could also use the QR code? Or perhaps you have a better idea? In general (especially for testing purposes) being connected to the timer is a better source of truth than the calendar"): the tablet is found by Bonjour with no setup, since reading needs no key; the QR code and a typed address are the way round a WiFi that hides devices (ROBIN's did in November). Names also come from the timer's log after the show, so a dropped link costs nothing. The timer's name wins over the calendar's. Off by default so the local network prompt comes when he switches it on. No second look by another agent: read only link, no publish.
 - 2026-12-11 Harry chose: native app, fixed by the stage on battery, Photos album.
 - 2026-12-11 (round 6) Two events close together: running beats upcoming beats finished. Harry asked for slack "if there are no other shows around the same time"; this order is my reading of it.
 - 2026-12-11 (round 6) "Save to Photos when the show stops" now defaults to off, on Harry's word that Photos fills up. Share copies in the temporary folder are removed at launch and with the show, not when the share sheet closes: I could not check that AirDrop is done reading them by then.

@@ -695,7 +695,7 @@ struct PhotoPager: View {
     private func facts(_ photo: PhotoRecord, in show: ShowRecord) -> String {
         var parts: [String] = []
         if show.kind == .comedian {
-            parts.append(photo.who.map { "Comedian \($0)" } ?? "Stage")
+            parts.append(photo.act?.name ?? photo.who.map { "Comedian \($0)" } ?? "Stage")
             if let cut = photo.cut { parts.append(cut.rawValue) }
             if let cue = photo.cue { parts.append(cue == .hand ? "by hand" : cue.rawValue) }
         } else {

@@ -10,6 +10,7 @@ import SwiftUI
 /// band, so nothing pushes the buttons around.
 struct ShowView: View {
     @EnvironmentObject private var show: Show
+    @EnvironmentObject private var timer: StageTimer
     @EnvironmentObject private var store: ShowStore
     @EnvironmentObject private var handover: Handover
     @State private var dark = false
@@ -225,14 +226,21 @@ struct ShowView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            if show.active, !show.showTitle.isEmpty {
-                Text(show.showTitle).font(Brand.poster(17)).textCase(.uppercase).kerning(0.5)
+            if !billed.isEmpty {
+                Text(billed).font(Brand.poster(17)).textCase(.uppercase).kerning(0.5)
                     .foregroundStyle(Brand.cream).lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Brand.glass, in: Capsule())
             }
         }
         .animation(.easeOut(duration: 0.2), value: status.text)
+    }
+
+    /// The show's name: while it runs the one it was started under, before
+    /// that the one the Stage Timer has loaded.
+    private var billed: String {
+        if show.active { return show.showTitle }
+        return show.aiming ? "" : (timer.showName.map(ShowName.clean) ?? "")
     }
 
     private var meterShown: Bool { show.phase == .running || show.phase == .framing || show.phase == .paused }
@@ -334,6 +342,9 @@ struct CountRing: View {
 struct SettingsView: View {
     @EnvironmentObject private var show: Show
     @EnvironmentObject private var diary: Diary
+    @EnvironmentObject private var timer: StageTimer
+    @State private var typed = ""
+    @State private var scanning = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage("keepEach") private var keepEach = 4
     @AppStorage("steadyEvery") private var steadyEvery = 20
@@ -395,7 +406,24 @@ struct SettingsView: View {
                         Button("Choose a calendar") { Task { await diary.open() } }
                     }
                 } header: { Text("Show names") } footer: {
-                    Text("With a calendar chosen, a show started from 1 hour before an event to 2 hours after it takes the event's name and start time. Starting again in that time adds to the same show. With no event near, the show is named by date and time. The calendar is only read.")
+                    Text("With the Stage Timer linked, its show name wins. With a calendar chosen, a show started from 1 hour before an event to 2 hours after it takes the event's name and start time. Starting again in that time adds to the same show. With no event near, the show is named by date and time. The calendar is only read.")
+                }
+                Section {
+                    Toggle("Use the Stage Timer", isOn: Binding(get: { timer.on }, set: { timer.turn($0) }))
+                    if timer.on {
+                        LabeledContent("Tablet", value: timer.status)
+                        if CodeScanner.possible, !show.active, !show.aiming {
+                            Button("Scan the tablet's QR code") { scanning = true }
+                        }
+                        HStack {
+                            TextField(timer.address.isEmpty ? "Address, like 192.168.1.20" : timer.address, text: $typed)
+                                .keyboardType(.numbersAndPunctuation).autocorrectionDisabled().textInputAutocapitalization(.never)
+                            Button("Use") { if timer.use(typed) { typed = "" } }
+                                .disabled(TimerAddress.parse(typed) == nil)
+                        }
+                    }
+                } header: { Text("Stage Timer") } footer: {
+                    Text("The tablet with the stage clock knows the show and who is on stage. On the same WiFi the app finds it by itself and only reads from it. Shows take the timer's show name, a comedian's photos carry their name, and crowd photos note who was on stage. If the WiFi hides the tablet, scan the QR code in its drawer or type its address; only the address is kept. Photos taken with no answer get their names once the timer answers again, up to 36 hours later.")
                 }
                 Section {
                     Toggle("Copy to Photos when the show stops", isOn: $show.saveToPhotos)
@@ -416,6 +444,12 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { diary.list() }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $scanning) {
+                CodeScanner { text in
+                    if timer.use(text) { scanning = false }
+                }
+                .ignoresSafeArea()
+            }
         }
     }
 }

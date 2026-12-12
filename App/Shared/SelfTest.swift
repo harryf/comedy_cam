@@ -49,6 +49,27 @@ enum SelfTest {
             say("done")
             exit(0)
         }
+        // `-selftest timer [address]`: no show; looks for the Stage Timer on
+        // the WiFi, asks it once and prints what came back.
+        if let at = CommandLine.arguments.firstIndex(of: "timer") {
+            let timer = show.timer
+            say("timer switched on \(timer.on), link \(timer.link.rawValue), an address is stored \(!timer.address.isEmpty)")
+            var place = CommandLine.arguments.dropFirst(at + 1).first.flatMap(TimerAddress.parse)
+            switch await Finder.find(seconds: 8) {
+            case .found(let found):
+                say("timer on the WiFi: found at \(found)")
+                place = place ?? found
+            case .refused: say("timer on the WiFi: iOS refused (local network access is off)")
+            case .nothing: say("timer on the WiFi: nothing found in 8 s")
+            }
+            if let place = place ?? (timer.address.isEmpty ? nil : timer.address) {
+                say("timer asked at \(place): \(await timer.probe(place))")
+            } else {
+                say("timer: no address to ask")
+            }
+            say("done")
+            exit(0)
+        }
         // `-selftest comedian` runs the other mode; the setting is put back.
         let usual = show.mode
         if CommandLine.arguments.contains("comedian") { show.mode = .comedian }

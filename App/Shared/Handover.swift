@@ -117,7 +117,7 @@ final class Handover: ObservableObject {
                 let day = DateFormatter()
                 day.dateFormat = "yyyy-MM-dd"
                 let name = show.kind == .comedian
-                    ? "\(day.string(from: photo.taken))_\(photo.id).jpg"
+                    ? "\(day.string(from: photo.taken))_\(Roster.stem(photo)).jpg"
                     : "\(show.id)_\(number)_score\(score).jpg"
                 let url = folder.appendingPathComponent(name)
                 if (try? jpeg.write(to: url)) != nil { urls.append(url) }

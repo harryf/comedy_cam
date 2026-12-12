@@ -49,7 +49,15 @@ final class ShowStore: ObservableObject {
     /// event's start and name, and starting again inside the same event goes
     /// on in the same folder. With none it is a new folder named by the
     /// date and time.
-    func begin(_ event: DiaryEvent?, mode: Mode = .crowd, now: Date = Date()) -> (show: ShowRecord, carriedOn: Bool) {
+    /// `named` is the show loaded on the Stage Timer: its name wins over
+    /// the calendar's, and a second Start the same night goes on in the
+    /// same folder even with no calendar event.
+    func begin(_ event: DiaryEvent?, named: String? = nil, mode: Mode = .crowd, now: Date = Date()) -> (show: ShowRecord, carriedOn: Bool) {
+        var event = event
+        if let named, !ShowName.clean(named).isEmpty {
+            let start = event?.start ?? ShowName.carried(shows, title: ShowName.clean(named), mode: mode, now: now) ?? now
+            event = DiaryEvent(title: named, start: start, end: event?.end ?? start)
+        }
         let base = ShowName.folder(title: event?.title, start: event?.start ?? now) + mode.folderTail
         if event != nil, var old = show(base), old.kind == mode {
             old.ended = nil

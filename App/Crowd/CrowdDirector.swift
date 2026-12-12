@@ -10,6 +10,7 @@ final class CrowdDirector: Director {
     let shutter: Int32 = 60
     var zoom = 1.0
     var stage = Stage.middle
+    var onStage: Act?
     private var seats = Seats()
     var lines: [String: Any] { ["frame_seconds": 12, "score_side": 1800] }
 

@@ -38,13 +38,16 @@ struct ComedyCamApp: App {
     @StateObject private var show: Show
     @StateObject private var handover: Handover
     @StateObject private var diary: Diary
+    @StateObject private var timer: StageTimer
 
     init() {
         let store = ShowStore(root: Tour.wanted ? Tour.shelf() : nil)
         _store = StateObject(wrappedValue: store)
         let diary = Diary()
         _diary = StateObject(wrappedValue: diary)
-        _show = StateObject(wrappedValue: Show(store: store, diary: diary))
+        let timer = StageTimer()
+        _timer = StateObject(wrappedValue: timer)
+        _show = StateObject(wrappedValue: Show(store: store, diary: diary, timer: timer))
         _handover = StateObject(wrappedValue: Handover(store: store))
     }
 
@@ -57,6 +60,7 @@ struct ComedyCamApp: App {
                 .environmentObject(show)
                 .environmentObject(handover)
                 .environmentObject(diary)
+                .environmentObject(timer)
                 .preferredColorScheme(.dark)
                 .persistentSystemOverlays(.hidden)
                 .tint(Brand.yellow)

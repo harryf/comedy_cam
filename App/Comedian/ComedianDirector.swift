@@ -6,7 +6,8 @@ import Vision
 /// the marked place, zooms until the body fills the picture, asks for
 /// photos on an act-out and now and then in between, and keeps of every
 /// performer the best close and the best wide pictures. Performers are
-/// told apart by what they wear, inside one show only.
+/// told apart by what they wear, inside one show only; with the Stage
+/// Timer linked, by who the timer says is on stage.
 @MainActor
 final class ComedianDirector: Director {
     let mode = Mode.comedian
@@ -21,6 +22,18 @@ final class ComedianDirector: Director {
     let quickBursts = true
     var stage = Stage.middle { didSet { aim.set(stage, zoom) } }
     private(set) var ready = false
+    /// With a name from the timer, the performer is whoever the timer
+    /// says, and clothing only gates the cues.
+    var onStage: Act? {
+        didSet {
+            guard onStage?.key != oldValue?.key else { return }
+            neutral.forget()
+            actSince = now
+            if onStage != nil { lastShot = min(lastShot, now - wait + Roster.first) }
+        }
+    }
+    /// Is anybody known to be the act right now?
+    private var somebody: Bool { onStage != nil || acts.current != nil }
 
     private var acts = Acts()
     /// Numbers go to acts with their first kept photo.
@@ -67,12 +80,15 @@ final class ComedianDirector: Director {
     private var wait: Double {
         // Not for ever: somebody whose face is never seen would be shot
         // every few seconds all set long.
-        acts.current != nil && now - actSince < Roster.eagerFor && Roster.short(have, who: who) ? Roster.eager : steadyEvery
+        somebody && now - actSince < Roster.eagerFor && Roster.short(have, who: who) ? Roster.eager : steadyEvery
     }
     private var actSince = 0.0
 
     var people: Int { billing.count }
-    private var who: Int? { billing.number(of: acts.current) }
+    private var who: Int? {
+        if let onStage { return billing.number(key: onStage.key) }
+        return billing.number(of: acts.current)
+    }
     private var now: Double { Date().timeIntervalSince(began) }
 
     func reset(after photos: [PhotoRecord]) {
@@ -129,9 +145,11 @@ final class ComedianDirector: Director {
                 neutralOf = acts.current
                 neutral.forget()
                 // Somebody new: their first photo comes soon, not after a
-                // whole wait.
-                actSince = time
-                if acts.current != nil { lastShot = min(lastShot, time - wait + Roster.first) }
+                // whole wait. With the timer linked, the timer says who is new.
+                if onStage == nil {
+                    actSince = time
+                    if acts.current != nil { lastShot = min(lastShot, time - wait + Roster.first) }
+                }
             }
             // A face turned away measures wrong, so it neither teaches nor cues.
             if theirs, let mien = glimpse.mien, glimpse.turned < 0.5 {
@@ -173,7 +191,7 @@ final class ComedianDirector: Director {
                 lastFit = time
             }
         }
-        sight.word = ready ? (who.map { "Comedian \($0)" } ?? "On stage") : "Stage empty"
+        sight.word = ready ? (onStage?.name ?? who.map { "Comedian \($0)" } ?? "On stage") : "Stage empty"
         sight.study = ["energy": (glimpse.energy * 100).rounded() / 100, "face": (lively * 100).rounded() / 100,
                        "near": near ? 1 : 0, "own": ((own ?? -1) * 100).rounded() / 100, "held": held ? 1 : 0, "fresh": acts.fresh ? 1 : 0, "like": (acts.likeness * 100).rounded() / 100,
                        "act": Double(acts.current ?? 0), "acts": Double(acts.count)]
@@ -212,7 +230,7 @@ final class ComedianDirector: Director {
         let shots = await score(photos)
         // At a hand-over the photos belong to whoever it turns out to be.
         var doubted = 0
-        while acts.inDoubt, doubted < 14 {
+        while onStage == nil, acts.inDoubt, doubted < 14 {
             try? await Task.sleep(for: .milliseconds(300))
             doubted += 1
         }
@@ -225,7 +243,7 @@ final class ComedianDirector: Director {
         for cut in order {
             let free = shots.indices.filter { i in !picks.contains { $0.index == i } }
             // Short of this cut, anything with the person in it is kept.
-            let short = acts.current != nil && Roster.short(have, who: person, cut: cut)
+            let short = somebody && Roster.short(have, who: person, cut: cut)
             guard let best = free.max(by: { shots[$0].score(cut) < shots[$1].score(cut) }),
                   shots[best].score(cut) >= (short ? 0.001 : floor) else { continue }
             picks.append(keeper(best, shots[best], cut, cue: cue))
@@ -236,7 +254,7 @@ final class ComedianDirector: Director {
         func two(_ x: Double) -> Double { (x * 100).rounded() / 100 }
         return Verdict(scores: shots.map { max($0.closeScore, $0.wideScore) }, picks: picks,
                        log: ["cue": cue.rawValue, "who": picks.first?.who ?? person ?? 0, "like": two(acts.likeness),
-                             "act": acts.current ?? 0, "acts": acts.count,
+                             "act": acts.current ?? 0, "acts": acts.count, "slot": onStage?.slot ?? "",
                              "close": shots.map { two($0.closeScore) }, "wide": shots.map { two($0.wideScore) },
                              "energy": shots.map { two($0.energy) }, "face": shots.map { two($0.faceQuality) },
                              "lively": shots.map { two($0.lively) }, "own_rest": neutral.rest != nil, "doubt_ms": doubted * 300,
@@ -252,7 +270,7 @@ final class ComedianDirector: Director {
 
     private func keeper(_ index: Int, _ shot: StageShot, _ cut: Cut?, cue: Cue) -> Keeper {
         // A kept photo is what earns a performer their number.
-        let person = cut == nil ? who : billing.bill(acts.current)
+        let person = cut == nil ? who : (onStage.map { billing.bill(key: $0.key) } ?? billing.bill(acts.current))
         var keeper = Keeper(index: index, score: cut.map { shot.score($0) } ?? 0, who: person, cut: cut, cue: cue,
                             prefix: Roster.label(person), suffix: cut?.rawValue)
         if let face = shot.face {

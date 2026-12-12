@@ -81,6 +81,8 @@ public struct PhotoRecord: Codable, Identifiable, Sendable, Equatable {
     public var cue: Cue?
     /// Marked in the review as one worth posting. The lab learns from it.
     public var liked: Bool?
+    /// Who was on stage, from the Stage Timer. Nil without the timer.
+    public var act: Act?
 
     public init(id: String, laugh: Int, taken: Date, score: Double, laughing: Int, faces: [FaceBox],
                 look: Look? = nil, stars: [Int]? = nil, position: Int? = nil, tilt: Double? = nil,
