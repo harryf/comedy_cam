@@ -28,9 +28,15 @@ if [ -z "$DEVICE" ]; then
   exit 1
 fi
 
+# Google Drive galleries need an OAuth client ID of type iOS (README).
+if [ -z "$GOOGLE_CLIENT_ID" ] && [ -f Local.xcconfig ]; then
+  GOOGLE_CLIENT_ID="$(sed -n 's/^GOOGLE_CLIENT_ID *= *//p' Local.xcconfig | head -1)"
+fi
+[ -n "$GOOGLE_CLIENT_ID" ] || echo "No GOOGLE_CLIENT_ID in Local.xcconfig: galleries on Google Drive will be off."
+
 echo "Team $TEAM, device $DEVICE"
 xcodebuild -project ComedyCam.xcodeproj -scheme ComedyCam -configuration Release \
   -destination "id=$DEVICE" -derivedDataPath build/dd -allowProvisioningUpdates \
-  DEVELOPMENT_TEAM="$TEAM" build > build/install.log 2>&1 || { rg "error|BUILD" build/install.log | head -20; echo "Build failed, nothing installed."; exit 1; }
+  DEVELOPMENT_TEAM="$TEAM" GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" build > build/install.log 2>&1 || { rg "error|BUILD" build/install.log | head -20; echo "Build failed, nothing installed."; exit 1; }
 xcrun devicectl device install app --device "$DEVICE" build/dd/Build/Products/Release-iphoneos/ComedyCam.app
 echo "Installed."

@@ -49,10 +49,10 @@ private func run(_ steady: inout Steady, from start: Double, seconds: Double, tu
     @Test func settlingTakesTwoCalmSeconds() {
         var steady = Steady()
         _ = run(&steady, from: 0, seconds: 2)
-        _ = run(&steady, from: 2, seconds: 0.2, push: 0.5)
-        #expect(run(&steady, from: 2.2, seconds: 1.5).isEmpty)
+        _ = run(&steady, from: 2, seconds: 0.6, push: 0.5)
+        #expect(run(&steady, from: 2.6, seconds: 1.5).isEmpty)
         #expect(steady.moving)
-        #expect(run(&steady, from: 3.7, seconds: 1).count == 1)
+        #expect(run(&steady, from: 4.1, seconds: 1).count == 1)
     }
 
     @Test func aTurnOfAFewDegreesIsANewPlace() {

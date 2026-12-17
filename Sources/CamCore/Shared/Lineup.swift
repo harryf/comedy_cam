@@ -30,6 +30,12 @@ public struct Act: Codable, Sendable, Equatable {
     /// over all their spots; everybody else goes by slot.
     public var key: String { role == "host" ? "host:" + tag : slot }
 
+    /// Whoever stands there between two sets: the host, the next act
+    /// walking on, somebody moving a chair. One performer for the
+    /// allowance, so they do not crowd out the comedians.
+    public static let between = Act(slot: "between", name: "Between sets", role: "between")
+    public var isBetween: Bool { role == "between" }
+
     /// For a caption: the name, with the handle when there is one.
     public var credit: String {
         let at = handle.isEmpty ? "" : "@" + handle
@@ -113,22 +119,102 @@ public enum Onstage {
         log.last { $0.startedAt <= ms && ms < ($0.endedAt ?? $0.startedAt + longest) }?.act
     }
 
+    /// The set that was the last to end before a moment on the tablet's
+    /// clock, and how many seconds ago. Nil while a set runs.
+    public static func off(_ log: [SetEntry], at ms: Double) -> Off? {
+        guard who(log, at: ms) == nil else { return nil }
+        let over = log.compactMap { entry in entry.endedAt.map { (act: entry.act, end: $0) } }.filter { $0.end <= ms }
+        return over.max { $0.end < $1.end }.map { Off(act: $0.act, ago: (ms - $0.end) / 1000) }
+    }
+
+    /// A set that is over.
+    public struct Off: Sendable, Equatable {
+        public var act: Act
+        public var ago: Double
+        public init(act: Act, ago: Double) { self.act = act; self.ago = ago }
+    }
+
+    /// Crowd mode: for this many seconds after a set ended, and until the
+    /// next one starts, the laughing is still about the one who was on.
+    public static let echo = 90.0
+
     /// Who was on stage at a moment on this phone's clock.
     public static func who(_ log: [SetEntry], at date: Date, offset: Double) -> Act? {
         who(log, at: date.timeIntervalSince1970 * 1000 + offset)
     }
 
     /// Gives every photo that has no name yet the act that was on stage
-    /// when it was taken. Says how many got one.
+    /// when it was taken. Says how many got one. `echo`: seconds after the
+    /// end of a set that still count as that set.
     @discardableResult
-    public static func fill(_ photos: inout [PhotoRecord], log: [SetEntry], offset: Double) -> Int {
+    public static func fill(_ photos: inout [PhotoRecord], log: [SetEntry], offset: Double, echo: Double = 0) -> Int {
         var named = 0
         for index in photos.indices where photos[index].act == nil {
-            guard let act = who(log, at: photos[index].taken, offset: offset) else { continue }
+            let ms = photos[index].taken.timeIntervalSince1970 * 1000 + offset
+            guard let act = who(log, at: ms) ?? off(log, at: ms).flatMap({ $0.ago <= echo ? $0.act : nil }) else { continue }
             photos[index].act = act
             named += 1
         }
         return named
+    }
+}
+
+/// Who the photos belong to while the timer is linked. A set ends on the
+/// timer when the button is pressed, but the comedian often stays for a
+/// last bit (two minutes of it on 15 December 2026). So the name stays for
+/// as long as the person on stage wears what the act wore.
+public struct Encore: Sendable {
+    /// A name never outlives its set by more than this, in seconds.
+    public static let longest = 180.0
+    /// After this long without a set the timer is taken to be out of use,
+    /// and people are counted by their clothes as without it.
+    public static let pause = 480.0
+    /// The last seconds of a set that say what the act wears, but for the
+    /// very last, when the host may already be walking on.
+    static let memory = 60.0
+    static let margin = 3.0
+    /// How like those clothes the person there has to be. On the first real
+    /// show the act who stayed read 0.63 to 0.91, mostly over 0.75, and the
+    /// host 0.2 to 0.68. A wrong name is worse than none.
+    public static let same = 0.7
+    /// Looks that have a say, and for how many seconds.
+    static let looks = 6
+    static let recent = 3.0
+
+    private var act: Act?
+    private var worn: [(time: Double, wear: Wear)] = []
+    private var clothes: Wear?
+    private var lately: [(time: Double, like: Double)] = []
+
+    public init() {}
+
+    /// `on`: who the timer says is on. `off`: the set that ended last, when
+    /// none runs; both nil: no link, so no name. `wear`: what the person on
+    /// stage wears in a new look, nil for nobody or no new look.
+    public mutating func who(on: Act?, off: Onstage.Off?, wear: Wear?, time: Double) -> Act? {
+        if let on {
+            if on.slot != act?.slot { act = on; worn = [] }
+            clothes = nil
+            lately = []
+            if let wear { worn.append((time, wear)) }
+            if let first = worn.firstIndex(where: { time - $0.time <= Self.memory + Self.margin }), first > 0 { worn.removeFirst(first) }
+            return on
+        }
+        guard let off else { return nil }
+        let nobody: Act? = off.ago <= Self.pause ? .between : nil
+        guard let act, act.slot == off.act.slot, off.ago <= Self.longest else { return nobody }
+        if clothes == nil {
+            let end = time - off.ago
+            let sure = worn.filter { $0.time <= end - Self.margin }
+            guard sure.count >= 10 else { return nobody }
+            clothes = Wear.mean(sure.map(\.wear))
+            // The looks since then have a say already.
+            lately = worn.filter { $0.time > end - Self.margin }.map { ($0.time, $0.wear.like(clothes!)) }
+        }
+        if let wear, let clothes { lately.append((time, wear.like(clothes))) }
+        lately = lately.filter { time - $0.time <= Self.recent }.suffix(Self.looks)
+        let likes = lately.map(\.like).sorted()
+        return likes.count >= 3 && likes[(likes.count - 1) / 2] >= Self.same ? act : nobody
     }
 }
 

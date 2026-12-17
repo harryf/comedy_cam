@@ -17,9 +17,12 @@ protocol Director: AnyObject {
     var ready: Bool { get }
     /// The zoom the camera is at. The show keeps it up to date.
     var zoom: Double { get set }
-    /// Who the Stage Timer says is on stage. Nil without the timer. The
-    /// show keeps it up to date.
-    var onStage: Act? { get set }
+    /// Who the photos taken now belong to, as far as the Stage Timer
+    /// tells. Nil without the timer.
+    var onStage: Act? { get }
+    /// What the timer says: who is on, or the set that ended last. The
+    /// show says it about once a second. Both nil without the timer.
+    func heard(on: Act?, off: Onstage.Off?)
     /// The place marked with a tap, for a mode that aims.
     var stage: Stage { get set }
     /// The slowest shutter allowed, as a part of a second (60 is 1/60 s).

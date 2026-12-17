@@ -4,9 +4,21 @@ import SwiftUI
 /// The answer sets the mode and turns the screen the way that mode is shot.
 struct WelcomeView: View {
     @EnvironmentObject private var show: Show
+    @EnvironmentObject private var store: ShowStore
+    @EnvironmentObject private var gallery: Gallery
+    @State private var galleriesOpen = false
+    @State private var settingsOpen = false
+
+    /// What waits behind the galleries door.
+    private var shelf: String {
+        let here = store.shows.count, links = gallery.book.count
+        if here == 0, links == 0 { return "Nothing yet" }
+        return [here > 0 ? "\(Plural.of(here, "show")) on this phone" : nil,
+                links > 0 ? "\(links) on Google Drive" : nil].compactMap { $0 }.joined(separator: " · ")
+    }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -22,14 +34,23 @@ struct WelcomeView: View {
                         ModeDoor(mode: mode) { show.enter(mode) }
                     }
                 }
-                .padding(.top, 28)
+                .padding(.top, 24)
+                Door(icon: "photo.stack", title: "Galleries", promise: "Photos of past shows and links to share",
+                     note: shelf, noteIcon: "link") { galleriesOpen = true }
+                    .padding(.top, 24)
                 Spacer(minLength: 0)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Brand.pad)
+            RoundIcon(icon: "gearshape.fill", label: "Settings") { settingsOpen = true }
+                .padding(.trailing, Brand.pad).padding(.top, Brand.gap)
         }
         .statusBarHidden()
         .onAppear { Turning.allow(.portrait) }
+        // Settings and photos may be read either way up.
+        .onChange(of: galleriesOpen || settingsOpen) { _, reading in Turning.allow(reading ? .allButUpsideDown : .portrait) }
+        .sheet(isPresented: $galleriesOpen) { ShowsView() }
+        .sheet(isPresented: $settingsOpen) { SettingsView() }
     }
 }
 

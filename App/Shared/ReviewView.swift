@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Every show on the phone, newest first.
+/// Every show on the phone, newest first, then the galleries on Google
+/// Drive whose show is gone from the phone.
 struct ShowsView: View {
     @EnvironmentObject private var store: ShowStore
+    @EnvironmentObject private var gallery: Gallery
     @EnvironmentObject private var running: Show
     @Environment(\.dismiss) private var dismiss
     @State private var doomed: ShowRecord?
@@ -12,7 +14,7 @@ struct ShowsView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if store.shows.isEmpty {
+                if store.shows.isEmpty, away.isEmpty {
                     EmptyState(icon: "photo.stack", title: "No shows yet",
                                text: "Start a show and the photos of every laugh land here.")
                 } else {
@@ -30,7 +32,7 @@ struct ShowsView: View {
             } message: {
                 Text(doomed.map(Farewell.detail) ?? "")
             }
-            .navigationTitle("Shows")
+            .navigationTitle("Galleries")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task(id: store.shows.map { "\($0.id) \($0.photos.count)" }) {
@@ -42,11 +44,21 @@ struct ShowsView: View {
         }
     }
 
+    /// Galleries with no show on this phone any more.
+    private var away: [Gallery.Entry] {
+        let here = Set(store.shows.compactMap { $0.drive?.folder })
+        return gallery.book.filter { !here.contains($0.id) }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Brand.muted)
+            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 8, leading: Brand.pad, bottom: 2, trailing: Brand.pad))
+    }
+
     private var list: some View {
         List {
-            Text(summary).font(.footnote).foregroundStyle(Brand.muted)
-                .listRowSeparator(.hidden).listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 8, leading: Brand.pad, bottom: 2, trailing: Brand.pad))
+            if !store.shows.isEmpty { line(summary) }
             ForEach(store.shows) { show in
                 Button { opened = show.id } label: {
                     ShowCard(show: show, megabytes: sizes[show.id], live: running.current == show.id)
@@ -65,6 +77,13 @@ struct ShowsView: View {
                         Button(role: .destructive) { doomed = show } label: { Label("Delete show", systemImage: "trash") }
                     }
                 }
+            }
+            if !away.isEmpty { line("Only on Google Drive") }
+            ForEach(away) { entry in
+                GalleryCard(entry: entry)
+                    .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: Brand.pad, bottom: 6, trailing: Brand.pad))
+                    .swipeActions { Button("Forget") { gallery.forget(entry) } }
             }
         }
         .listStyle(.plain)
@@ -144,9 +163,10 @@ struct StateLine: View {
             mark("record.circle.fill", "Recording now", .bad)
         } else if show.shared != nil {
             mark("checkmark.circle.fill", "Shared", .good)
-        } else {
+        } else if show.drive == nil {
             mark("circle.dashed", "Only on this phone", .wait)
         }
+        if show.drive != nil { mark("link", "Gallery", .good) }
         if !show.saved.isEmpty { mark("photo.fill.on.rectangle.fill", "In Photos", .good) }
     }
 
@@ -173,9 +193,12 @@ enum Farewell {
             parts.append("Not shared from this phone yet.")
         }
         if show.saved.isEmpty {
-            parts.append(show.shared == nil ? "Not in Photos either: these are the only copies." : "Not copied to Photos.")
+            parts.append(show.shared == nil && show.drive == nil ? "Not in Photos either: these are the only copies." : "Not copied to Photos.")
         } else {
             parts.append("Copies in Photos stay.")
+        }
+        if let drive = show.drive {
+            parts.append("The gallery on Google Drive stays, with \(Plural.of(drive.count, "photo")); its link stays under Galleries.")
         }
         return parts.joined(separator: " ")
     }
@@ -284,7 +307,7 @@ struct ReviewView: View {
                 picking = false
             }
         } message: {
-            Text("They go from the phone. Copies already shared or in Photos stay.")
+            Text("They go from the phone. Copies already shared or in Photos stay. A gallery on Google Drive loses them at its next update.")
         }
         .sheet(item: $sharing) { shared in
             ShareSheet(items: shared.urls) { sent in
@@ -356,6 +379,7 @@ struct ReviewView: View {
                 Text("Share all sends the finished photos by AirDrop or to Files.")
                     .font(.footnote).foregroundStyle(Brand.muted)
             }
+            GalleryPanel(show: show)
             if let shared = show.shared, !handover.busy, running.current != show.id {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.green)

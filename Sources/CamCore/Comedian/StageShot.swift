@@ -88,11 +88,12 @@ public struct StageShot: Sendable {
         return CGRect(x: min(1 - w, max(0, middle - w / 2)), y: min(1 - h, max(0, top)), width: w, height: h)
     }
 
-    /// Chest and face: the face a bit over a quarter of the cut's height,
-    /// with air above the head.
+    /// Chest and face: the face about a quarter of the cut's height, with
+    /// air above the head. Vision's face box ends at the brow, so the air
+    /// has to hold the hair too.
     public var closeFrame: CGRect? {
         guard let face else { return nil }
-        return cut(middle: face.midX, top: face.minY - face.height * 0.9, tall: face.height * 3.6)
+        return cut(middle: face.midX, top: face.minY - face.height * 1.33, tall: face.height * 4.1)
     }
 
     /// The whole body with air around it.
@@ -103,7 +104,7 @@ public struct StageShot: Sendable {
 
     public func frame(_ cut: Cut) -> CGRect? { cut == .close ? closeFrame : wideFrame }
 
-    /// Pixels the close cut is high: under about 500 it is mush.
+    /// Pixels the close cut is high: under about 550 it is mush.
     public var closePixels: Double { (closeFrame?.height ?? 0) * Double(height) }
 
     public var closeScore: Double {
@@ -111,7 +112,7 @@ public struct StageShot: Sendable {
         // A face that is doing something is worth twice and a half a face
         // that is only talking; the talking one is still a picture.
         let alive = 0.4 + 0.6 * lively
-        let sharp = 0.3 + 0.7 * StageShot.ramp(closePixels, from: 450, to: 1100)
+        let sharp = 0.3 + 0.7 * StageShot.ramp(closePixels, from: 510, to: 1250)
         // A blink spoils a calm face; in a laugh the eyes may close.
         let eyes = eyesShut ? 0.5 + 0.5 * lively : 1
         return faceSeen * alive * sharp * eyes * (0.8 + 0.2 * energy)

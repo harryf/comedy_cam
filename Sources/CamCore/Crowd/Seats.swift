@@ -68,6 +68,10 @@ public struct Seats: Sendable {
 
 /// Keeps a show's photos from being all of the same few people.
 public enum Variety {
+    /// What the second photo of one laugh is worth beside the first, when
+    /// the show has to let photos go.
+    public static let again = 0.5
+
     /// How fast a face fades each time it leads another kept photo.
     public static let fade = 0.35
     /// A face never fades below this, so a room with one good table still
@@ -99,6 +103,14 @@ public enum Variety {
             let ranked = group.sorted { $0.score == $1.score ? $0.taken < $1.taken : $0.score > $1.score }
             for (i, photo) in ranked.enumerated() { values[photo.id] = photo.score / (1 + fade * Double(i)) }
         }
+        // Two photos of one laugh show nearly the same moment.
+        var best: [String: PhotoRecord] = [:]
+        func laugh(_ p: PhotoRecord) -> String { "\(p.position ?? 0)/\(p.laugh)" }
+        for photo in photos where photo.laugh > 0 {
+            if let other = best[laugh(photo)], (values[other.id] ?? 0) >= (values[photo.id] ?? 0) { continue }
+            best[laugh(photo)] = photo
+        }
+        for photo in photos where photo.laugh > 0 && best[laugh(photo)]?.id != photo.id { values[photo.id]? *= again }
         return values
     }
 }

@@ -2,7 +2,7 @@
 
 An iPhone app for IN YOUR FACE Comedy shows, called Crowd Camera until 12 December 2026. It has two modes, chosen on the welcome screen the app opens with. Crowd mode: the phone stands by the stage facing the crowd, hears laughter, shoots a burst per laugh and keeps the photos with the best laughing faces. Comedian mode (0.8.0, first version, untried on a stage): the phone stands upright at the back and faces the stage, follows whoever stands at the marked place, shoots on laughs, act-outs, pulled faces and in between, and keeps the best close and wide pictures of each performer. After the show the photos get a look and are sent to the Mac in one go; a copy into a Photos album is optional. A show can take its name from a calendar event. The photos are for the website's moments and for Meta ads. The Stage Timer link (0.11.0) gives the show's name and who is on stage; it is tested on the Mac and unproven with the tablet. `PLAN.md` (local only) has the wider plan.
 
-The GitHub repo is `harryf/comedy_cam` (renamed 12 December 2026). The folder on the Mac (`crowd_camera`) and the bundle id (`ch.inyourfacecomedy.crowdcamera`) still carry the old name. The bundle id stays so the app on the phone keeps its shows and settings.
+The GitHub repo is `harryf/comedy_cam` (renamed 12 December 2026). The folder on the Mac (`crowd_camera`) still carries the old name. The bundle id is `ch.inyourfacecomedy.comedycam` since 16 December 2026 (before: `ch.inyourfacecomedy.crowdcamera`; Apple allows no underscore). The Google sign-in is tied to it, so it must not change again.
 
 Under the icon on the home screen the app is labelled "IYF Cam" (`CFBundleDisplayName`): "Comedy Cam" was cut to "ComedyC…" on Harry's phone, which runs Display Zoom. iOS uses the same label for the app's row in Settings and its folder in the Files app, so hints in the app say "Settings, IYF Cam". Everywhere else the app is Comedy Cam.
 
@@ -37,19 +37,26 @@ Harry has no paid Apple developer account. The app is signed with his free Apple
 ## Commands
 
 ```sh
-scripts/test.sh                                   # tests (156)
+scripts/test.sh                                   # tests (196)
 swift run camlab listen <audio> --csv out.csv   # laughs the phone would hear
 swift run camlab auto out.csv [--scale 0.6]     # replay the automatic level
 swift run camlab replay lab-out/corpus/*.csv --quiet   # automatic level and music gate over many recordings
 swift run camlab faces <photo>... --detail      # score photos
 swift run camlab look <photo> --out x.jpg       # finish a photo (crop, look, labels)
 swift run camlab stage <photo>... [--out dir] [--mark x,y]   # comedian mode: who is found, scores, the two cuts
+swift run camlab zoom <looks.jsonl>... [--lens 4]   # comedian mode: how often the zoom would have moved, old rule against new
 scripts/pull.sh [show id | --list]                # phone unlocked: copy shows into lab-out/shows (photos, log, readings, small pictures)
+swift run camlab room <show folder> [--keep 30] [--out dir]   # crowd mode: what the old and the new rule would keep of a pulled show
 swift run camlab wear <photo>...                # comedian mode: how alike the people in the pictures look, pair by pair
 swift run camlab learn lab-out/shows/*          # per show: photos by trigger and their fate, passed over, near misses, score against the verdicts
 scripts/install.sh                                # build, sign, install on the plugged in iPhone
 scripts/selftest.sh [comedian|crowd] [aim [back]]|crowd] [aim]              # phone unlocked: start a show, stop at 4 s, print stop time, screen stalls and what was written for learning
+scripts/selftest.sh crowd turn                    # phone unlocked: in, Start, out, twice; the picture has to be turned the same both times
+scripts/selftest.sh crowd auto                    # phone unlocked, 5 minutes: the tablet's evening played in, start to stop. The phone locks at the end; then `crowd auto off` puts the setting back
+scripts/selftest.sh room                          # phone unlocked: how long looking at the whole room takes, on its last crowd show
 scripts/selftest.sh timer [address]               # phone unlocked: look for the Stage Timer on the WiFi, ask it once, print what came back
+scripts/selftest.sh drive show <start of id>       # phone unlocked: send a real show on the phone to its PUBLIC gallery, as a tap would
+scripts/selftest.sh drive [send]                  # phone unlocked: signed in to Google? With send: a made-up show to Drive and back to the trash
 scripts/selftest.sh probe [cams]                  # phone unlocked: one camera call at a time, or every camera alone; says if the screen is being recorded or mirrored (which blanks the camera on iOS 27)
 scripts/icon.sh <logo.png>                        # draw the app icon again from the round logo, 1000 px or more (ImageMagick)
 scripts/tour.sh [folder]                          # phone unlocked: a picture of every screen with made-up shows, copied to lab-out/tour
@@ -81,6 +88,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 - The Stage Timer is read only: `GET /api/state` and nothing else, no `c=` and no key. Its API is `docs/api.md` in `~/Code/personal/comedy_timer`; rely only on the fields named there. A pairing key (in the tablet's QR code) is never stored, logged or printed: `TimerAddress.parse` keeps host and port only.
 - Nothing may wait for the tablet: no call to it on the way through Start, Stop or a burst. `StageTimer` follows it in its own task and the show reads what was last heard.
 - Test lineups in the repo carry made-up names.
+- Google Drive: scope `drive.file` only. The refresh token lives in the Keychain and is never logged or printed. The client ID sits in `Local.xcconfig` (ignored), not in the repo. A gallery is public, so it is made only on a tap with a confirmation, and nothing is sent while a show runs. Sign out forgets the key on this phone and does not revoke it: revoking would sign out the other phone too.
 - The calendar is read only (`App/Shared/Diary.swift`). No code may write, change or delete an event.
 - No Team ID, device id or email in the repo. `install.sh` reads the team from Xcode's settings; `Local.xcconfig` (ignored) can override.
 - The repo is public. `lab-out/` and audience photos stay out of it.
@@ -102,6 +110,25 @@ I can run the tests, the lab, an iOS compile, an install and a launch (`xcrun de
 - `~/Jokebox/audio` with `~/Jokebox/jokebox.db` (project `~/Code/personal/jokebox`): his own sets recorded on the phone by the stage. Since October 2025 they are from the iPhone 15 Pro Max: 133 comedy recordings, 33 hours. Read only. To rebuild the lab copy: list `id` and `audio_path` of `sets` where `kind='comedy'` and `date>='2025-10-01'`, run `camlab listen <audio> --csv lab-out/corpus/<id>.csv` on each (about 2.5 minutes with 8 at a time), then `camlab replay`.
 - Nobody has marked the true laughs in those recordings. They show how a change behaves, not how right it is.
 - Ad results: `bun script/meta-insights.ts --days 90` in `~/Code/personal/inyourfacecomedy` (read only) writes `script/meta-out/insights-<date>.json`; ad pictures are in `meta-ads/creative/bank/<set>/<id>-post.png`, their photos named in `meta-ads/bank/*.yml`.
+
+## State on 17 December 2026
+
+Version 0.14.0 follows PROMESSI SPASSI (16 Dec, about 90 people, both phones on the crowd) and three findings of Harry's. On both phones, not seen at a show.
+
+- **The picture lay on its side after the first Start.** `PreviewView` turned the layer once, before the layer had a connection, and never again. Reproduced with `selftest.sh crowd turn` (90 the first time, 0 the second), now 0 both times. `turn()` may be called any time and runs again when the session starts and when the layout changes.
+- **The picture before Start.** `aim()` now serves both modes and runs by itself while the show screen is idle (`ShowView.wantsPicture`). Sideways, picture left and controls right.
+- **Auto mode.** `Autopilot` (CamCore, pure, tested) turns the tablet's `screen` into start, pause, resume, stop; `Show.steer` asks it once a second, `Show.press` is for hands. It only reads the tablet. Log kind `auto`. Run through on both phones with the screens played in, not with the tablet. Nobody laughed after the break and end cards at the first two shows, hence 60 and 120 s.
+- **All round the room.** `Room` and `FaceScorer.everywhere` (crowd); `PhotoRecord.part` and `Budget` give each half its own allowance. A crowd photo now has a `frame`.
+
+Open: `ISA.md` C180 to C187. Not explained: why the 18 Pro lost the tablet after the break on 16 Dec.
+
+## State on 16 December 2026
+
+Version 0.13.1 puts Galleries (`ShowsView`, with links of shows gone from the phone) and the settings on the welcome screen. The two galleries of 15 Dec were sent by the app itself with `selftest.sh drive show` (150 photos in 173 s, 110 in 115 s). Never send a show from a home test to a public gallery: place and coordinates go into the photos.
+
+Version 0.13.0 adds public galleries on Google Drive: `Sources/CamCore/Shared/DriveCopy.swift` (`DriveCopy` in show.json, `DrivePlan`, `DriveCall` builds and reads every call without a network), `App/Shared/GoogleAccount.swift` (sign-in), `App/Shared/Gallery.swift` (sending, `GalleryPanel`, `GallerySettings`). Tested on the Mac and seen in tour pictures. Google accepts the client ID and its redirect. Proven on both phones on 16 Dec with `selftest.sh drive send` (made-up photos): upload, update, public link, closing it. Open: a real show, and the link by WhatsApp (`ISA.md` C179).
+
+Version 0.12.0 follows the first real show (15 Dec 2026, 15 Pro Max on the crowd, 18 Pro on the stage; pulled to `lab-out/shows`). New: `StageZoom` (remembers 15 s, close-up visits to the long lens once the wide pictures are safe), `Encore` in `Lineup.swift` (the name stays after END SET while the clothes match a fixed memory of the set; others are `Act.between`), `Show.tellDirector` once a second (a set's end can lie a few ms ahead of the answer that brings it, so an answer alone is not enough), `Look.usual(for:)` (comedian 35%), a looser close cut, bursts timed from the ask, a short knock over in 0.6 s, the second photo of a laugh worth half when weeding. Replayed on that show on the Mac; not seen with people (`ISA.md` C172 to C175). The timer link is proven: both phones found the tablet and named the acts.
 
 ## State on 12 December 2026
 

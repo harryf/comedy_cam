@@ -99,6 +99,105 @@ func faces(_ args: [String]) throws {
     }
 }
 
+/// Crowd mode: what the show would have kept, by the faces in front (the
+/// rule until 0.13) and by the whole room (since 0.14), from the photos of
+/// a pulled show. `--keep` is the allowance per half.
+func room(_ args: [String]) throws {
+    guard let folder = args.first else { throw LabError.usage("room <show folder> [--keep 40] [--out dir]") }
+    let home = URL(fileURLWithPath: folder)
+    let limit = Int(value("--keep", in: args) ?? "") ?? 40
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let show = try decoder.decode(ShowRecord.self, from: Data(contentsOf: home.appendingPathComponent("show.json")))
+    let all = show.photos.sorted { $0.taken < $1.taken }
+    final class Box: @unchecked Sendable { var shots: [Int: (near: ScoredShot, far: ScoredShot)] = [:]; var ms: [Double] = []; let lock = NSLock() }
+    let box = Box()
+    DispatchQueue.concurrentPerform(iterations: all.count) { i in
+        autoreleasepool {
+            let file = home.appendingPathComponent("photos/\(all[i].id).heic")
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return }
+            func copy(_ side: Int) -> CGImage? {
+                CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary)
+            }
+            guard let big = copy(4032), let small = copy(1800), let near = try? FaceScorer.score(small) else { return }
+            let from = Date()
+            guard let far = try? FaceScorer.everywhere(big, small: small) else { return }
+            box.lock.lock(); box.shots[i] = (near, far); box.ms.append(Date().timeIntervalSince(from) * 1000); box.lock.unlock()
+        }
+    }
+    // Photos of one laugh are one burst, in the order they were taken.
+    var bursts: [[Int]] = []
+    for i in all.indices where box.shots[i] != nil {
+        if let last = bursts.last?.last, all[last].laugh == all[i].laugh, all[i].laugh > 0 { bursts[bursts.count - 1].append(i) } else { bursts.append([i]) }
+    }
+    let half = all.indices.map { i in i > 0 ? all[i].taken.timeIntervalSince(all[i - 1].taken) : 0 }
+    var part = 1
+    let parts = all.indices.map { i -> Int in if half[i] > 600 { part += 1 }; return part }
+    for style in ["front", "room"] {
+        var kept: [PhotoRecord] = []
+        var seats = Seats()
+        for burst in bursts {
+            var fresh: [PhotoRecord] = []
+            if style == "front" {
+                let shots = burst.map { box.shots[$0]!.near }
+                let places = shots.map { seats.place($0.faces.map(\.box), zoom: 1) }
+                for pick in BurstPicker(keep: 2).pick(shots, seats: places, counts: Variety.counts(kept)) {
+                    var photo = all[burst[pick.index]]
+                    photo.score = shots[pick.index].score; photo.stars = pick.stars
+                    photo.faces = shots[pick.index].faces.enumerated().map { n, face in var b = FaceBox(face); b.worth = pick.worths[n]; return b }
+                    photo.frame = LookEngine.cropRect(faces: photo.faces).map(Frame.init)
+                    fresh.append(photo)
+                }
+            } else {
+                let shots = burst.map { box.shots[$0]!.far }
+                let here = kept.filter { $0.part == parts[burst[0]] }.map(Room.Scene.init)
+                for pick in Room.pick(shots, have: here, keep: 2) {
+                    var photo = all[burst[pick.index]]
+                    photo.score = pick.group.score; photo.frame = Frame(pick.group.cut)
+                    photo.faces = Room.boxes(pick.group, in: shots[pick.index])
+                    fresh.append(photo)
+                }
+            }
+            for var photo in fresh {
+                photo.part = parts[burst[0]]; photo.position = photo.part
+                kept.append(photo)
+                let gone = Set(style == "front" ? Budget.over(kept, limit: limit) : Budget.over(kept, limit: limit, worth: Room.values))
+                kept.removeAll { gone.contains($0.id) }
+            }
+        }
+        let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let cuts = kept.map { $0.frame?.rect ?? full }
+        // How much of the set shows the same thing, and where the cuts sit.
+        var same = 0.0, pairs = 0.0
+        for a in cuts.indices { for b in cuts.indices where a < b && kept[a].part == kept[b].part { same += Room.same(cuts[a], cuts[b]); pairs += 1 } }
+        // Who is seen largest, and how often it is the same few.
+        var leads = Seats()
+        var counts: [Int: Int] = [:]
+        for photo in kept.sorted(by: { $0.taken < $1.taken }) {
+            let i = all.firstIndex { $0.id == photo.id }!, cut = photo.frame?.rect ?? full
+            guard let big = box.shots[i]!.far.faces.filter({ cut.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) }).max(by: { $0.size < $1.size }) else { continue }
+            counts[leads.place([big.box], zoom: 1)[0] + 1000 * (photo.part ?? 1), default: 0] += 1
+        }
+        let five = counts.values.sorted(by: >).prefix(5).reduce(0, +)
+        print("\(style): \(kept.count) photos, \(counts.count) different people seen largest, the top five in \(five * 100 / max(1, kept.count))%, likeness of the cuts \((same / max(1, pairs) * 100).rounded() / 100), cut width \(cuts.map { Int($0.width * 100) }.sorted()[cuts.count / 2])% in the middle, whole room \(cuts.filter { $0.width > 0.95 }.count)")
+        guard let out = value("--out", in: args) else { continue }
+        let to = URL(fileURLWithPath: out).appendingPathComponent(style)
+        try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+        var lab = show
+        lab.look = Look(); lab.latitude = nil; lab.longitude = nil
+        let frozen = lab
+        let rows = kept.sorted { $0.score > $1.score }
+        DispatchQueue.concurrentPerform(iterations: rows.count) { i in
+            guard let data = try? Data(contentsOf: home.appendingPathComponent("photos/\(rows[i].id).heic")),
+                  let jpeg = LookEngine.export(data, photo: rows[i], show: frozen, longEdge: 1200) else { return }
+            try? jpeg.write(to: to.appendingPathComponent("\(i < 9 ? "0" : "")\(i + 1)_\(rows[i].id)_\(Int(rows[i].score * 100)).jpg"))
+        }
+    }
+    let ms = box.ms.sorted()
+    print("looking everywhere took \(Int(ms[ms.count / 2])) ms a photo in the middle, several at a time")
+}
+
 func look(_ args: [String]) throws {
     guard let path = args.first, let out = value("--out", in: args) else { throw LabError.usage("look <photo> --out <file> [--preset club] [--strength 0.7] [--nocrop]") }
     let data = try Data(contentsOf: URL(fileURLWithPath: path))
@@ -370,6 +469,59 @@ func stage(_ args: [String]) throws {
     }
 }
 
+/// Replays the zoom over a show's looks: the old rule against `StageZoom`.
+func zoom(_ args: [String]) throws {
+    let lens = value("--lens", in: args).flatMap(Double.init)
+    let most = value("--most", in: args).flatMap(Double.init) ?? 8
+    for path in args where path.hasSuffix(".jsonl") {
+        let looks: [(time: Double, box: CGRect?)] = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").compactMap { line in
+            guard let f = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let t = (f["t"] as? NSNumber)?.doubleValue, let z = (f["zoom"] as? NSNumber)?.doubleValue else { return nil }
+            guard (f["near"] as? NSNumber)?.intValue != 1, let b = (f["box"] as? [NSNumber])?.map(\.doubleValue), b.count == 4 else { return (t, nil) }
+            return (t, StageZoom.plain(CGRect(x: b[0], y: b[1], width: b[2], height: b[3]), zoom: z))
+        }
+        print(URL(fileURLWithPath: path).lastPathComponent, "\(looks.count) looks")
+        for new in [false, true] {
+            var now = 1.0, keeper = StageZoom(), boxes: [CGRect] = [], lastFit = 0.0
+            var moves: [(time: Double, from: Double, to: Double)] = []
+            var cut = 0, seen = 0, heights: [Double] = [], visits = 0, inVisit = 0
+            for look in looks {
+                // The body as the camera would have shown it at this zoom.
+                let shown = look.box.flatMap { b -> CGRect? in
+                    let r = CGRect(x: 0.5 + (b.minX - 0.5) * now, y: 0.5 + (b.minY - 0.5) * now, width: b.width * now, height: b.height * now)
+                        .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                    return r.isNull || r.height < 0.02 ? nil : r
+                }
+                if let shown {
+                    seen += 1
+                    if keeper.visiting { inVisit += 1 } else {
+                        if shown.minX < 0.005 || shown.maxX > 0.995 || shown.minY < 0.003 { cut += 1 }
+                        heights.append(Double(shown.height))
+                    }
+                }
+                var to: Double?
+                if new {
+                    let was = keeper.visiting
+                    to = keeper.feed(time: look.time, box: shown, zoom: now, most: most, lens: lens)
+                    if !was, keeper.visiting { visits += 1 }
+                } else if let shown {
+                    boxes.append(shown)
+                    if boxes.count > 12 { boxes.removeFirst() }
+                    if boxes.count >= 3, look.time - lastFit >= 1,
+                       case let out = StageFraming.zoom(now: now, boxes: Array(boxes.suffix(3)), most: most), out < now * 0.95 { to = out }
+                    else if boxes.count >= 6, look.time - lastFit >= 3,
+                            case let fit = StageFraming.zoom(now: now, boxes: boxes, most: most), fit < now * 0.95 || fit > now * 1.25 { to = fit }
+                }
+                if let to, to != now { moves.append((look.time, now, to)); now = to; boxes = []; lastFit = look.time }
+            }
+            var undone = 0
+            for (a, b) in zip(moves, moves.dropFirst()) where b.time - a.time < 5 && (a.to > a.from) != (b.to > b.from) { undone += 1 }
+            let tall = heights.sorted()
+            print("  \(new ? "new" : "old"): \(moves.count) moves, \(undone) undone within 5 s, cut off in \((Double(cut) / Double(max(1, seen)) * 1000).rounded() / 10)% of looks, middle body height \((tall.isEmpty ? 0 : tall[tall.count / 2] * 100).rounded() / 100), \(visits) close visits (\(inVisit * 100 / max(1, seen))% of looks)")
+        }
+    }
+}
+
 enum LabError: Error { case usage(String) }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -377,13 +529,15 @@ do {
     switch arguments.first {
     case "listen": try listen(Array(arguments.dropFirst()))
     case "faces": try faces(Array(arguments.dropFirst()))
+    case "room": try room(Array(arguments.dropFirst()))
     case "look": try look(Array(arguments.dropFirst()))
     case "auto": try auto(Array(arguments.dropFirst()))
     case "replay": try replay(Array(arguments.dropFirst()))
     case "stage": try stage(Array(arguments.dropFirst()))
     case "wear": try wear(Array(arguments.dropFirst()))
+    case "zoom": try zoom(Array(arguments.dropFirst()))
     case "learn": try learn(Array(arguments.dropFirst()))
-    default: throw LabError.usage("listen <audio> | replay <csv>... | auto <csv> | faces <image>... | look <photo> --out <file> | stage <image>... [--out <folder>] [--mark x,y] | learn <show folder>...")
+    default: throw LabError.usage("listen <audio> | replay <csv>... | auto <csv> | faces <image>... | look <photo> --out <file> | stage <image>... [--out <folder>] [--mark x,y] | zoom <looks.jsonl>... [--lens 4] [--most 8] | learn <show folder>...")
     }
 } catch LabError.usage(let text) {
     FileHandle.standardError.write("usage: camlab \(text)\n".data(using: .utf8)!)

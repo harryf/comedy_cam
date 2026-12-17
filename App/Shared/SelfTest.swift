@@ -11,6 +11,9 @@ import UIKit
 enum SelfTest {
     static var wanted: Bool { CommandLine.arguments.contains("-selftest") }
 
+    /// The runs that want the picture before a show, as a hand would see it.
+    static var looking: Bool { CommandLine.arguments.contains("turn") || CommandLine.arguments.contains("auto") }
+
     /// What the live picture's layer is doing, for when the screen is black.
     static func look(_ show: Show) -> String {
         guard let layer = show.camera.preview else { return "no preview layer" }
@@ -46,6 +49,57 @@ enum SelfTest {
                 exit(0)
             }
             await Probe.go()
+            say("done")
+            exit(0)
+        }
+        // `-selftest drive [send]`: no show; the gallery on Google Drive.
+        if CommandLine.arguments.contains("drive") {
+            await Gallery.test(say)
+            say("done")
+            exit(0)
+        }
+        // `-selftest crowd auto`: the tablet's evening played in, with nobody
+        // touching the phone: before the show, a set, the break, a set, the
+        // end. About five minutes. Says what the app did and when.
+        if CommandLine.arguments.contains("auto") {
+            // `auto off`: the run ends with the phone asleep, so a setting it
+            // left on is put back by a second, short call.
+            if CommandLine.arguments.contains("off") { show.autopilot = false; say("auto is off"); exit(0) }
+            let usual = (mode: show.mode, auto: show.autopilot)
+            show.mode = CommandLine.arguments.contains("comedian") ? .comedian : .crowd
+            show.enter(show.mode)
+            show.timer.pretend("start")
+            show.setAuto(true)
+            show.watchTablet()
+            let from = Date()
+            say("longest stall until here \(dog.take()) ms")
+            var last = ""
+            for (screen, seconds) in [("start", 8), ("set", 25), ("break", 70), ("set", 25), ("end", 130)] {
+                say("\(Int(Date().timeIntervalSince(from))) s: the tablet shows \(screen)")
+                for _ in 0..<(seconds * 2) {
+                    show.timer.pretend(screen)
+                    let now = "app state \(UIApplication.shared.applicationState.rawValue), picture \(show.aiming), phase \(show.phase), armed \(show.armed), kept awake \(UIApplication.shared.isIdleTimerDisabled), note '\(show.note)', word '\(show.word)'"
+                    let stall = dog.take()
+                    if stall > 300 { say("  \(Int(Date().timeIntervalSince(from))) s: no answer for \(stall) ms, app state \(UIApplication.shared.applicationState.rawValue), time left in the back \(min(999, Int(UIApplication.shared.backgroundTimeRemaining))) s") }
+                    if now != last { say("  \(Int(Date().timeIntervalSince(from))) s: \(now)"); last = now }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            show.setAuto(usual.auto)
+            show.mode = usual.mode
+            say("done")
+            exit(0)
+        }
+        // `-selftest room`: no show; how long looking at the whole room takes
+        // on this phone, with photos of the last crowd show on it.
+        if CommandLine.arguments.contains("room") {
+            guard let past = show.store.shows.first(where: { $0.kind == .crowd && $0.photos.count >= 6 }) else { say("room: no crowd show"); exit(0) }
+            let photos = past.photos.suffix(6).compactMap { try? Data(contentsOf: show.store.file($0, in: past)) }
+            for round in 1...3 {
+                let from = Date()
+                let shots = await CrowdDirector.everywhere(photos)
+                say("room round \(round): \(photos.count) photos in \(Int(Date().timeIntervalSince(from) * 1000)) ms, faces \(shots.map(\.faces.count)), pictures in them \(shots.map { Room.groups($0).count }), longest stall \(dog.take()) ms")
+            }
             say("done")
             exit(0)
         }
@@ -159,6 +213,26 @@ enum SelfTest {
             say("done")
             exit(0)
         }
+        // `-selftest crowd turn`: in from the welcome screen, Start, out, and
+        // the same again. Says each time how the picture is turned on the
+        // screen: the first time and the second have to agree.
+        if CommandLine.arguments.contains("turn") {
+            for round in 1...2 {
+                show.enter(show.mode)
+                try? await Task.sleep(for: .seconds(2))
+                say("round \(round), before Start: \(look(show)), screen \(way)")
+                Task { await show.start(wait: 0) }
+                try? await Task.sleep(for: .seconds(4))
+                say("round \(round), running: \(look(show)), screen \(way), photo angle \(show.camera.angle)")
+                await show.stop()
+                try? await Task.sleep(for: .seconds(1))
+                show.leave()
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            show.mode = usual
+            say("done")
+            exit(0)
+        }
         show.chosen = true
         say("start, \(show.mode.rawValue) mode")
         Task { await show.start(wait: 0) }
@@ -219,6 +293,17 @@ enum SelfTest {
         show.mode = usual
         say("done")
         exit(0)
+    }
+
+    /// Which way up the screen is.
+    private static var way: String {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        switch scene?.interfaceOrientation {
+        case .portrait: return "upright"
+        case .landscapeLeft: return "on its side, left"
+        case .landscapeRight: return "on its side, right"
+        default: return "other"
+        }
     }
 
     /// What the running show has written for learning so far.

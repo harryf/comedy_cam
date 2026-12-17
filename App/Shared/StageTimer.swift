@@ -57,6 +57,12 @@ final class StageTimer: ObservableObject {
         return Onstage.who(answer.log, at: date, offset: offset)
     }
 
+    /// The set that ended last, when none runs. Nil without a live link.
+    func offStage(at date: Date = Date()) -> Onstage.Off? {
+        guard live, let answer else { return nil }
+        return Onstage.off(answer.log, at: date.timeIntervalSince1970 * 1000 + offset)
+    }
+
     /// For the settings screen.
     var status: String {
         switch link {
@@ -89,6 +95,23 @@ final class StageTimer: ObservableObject {
     private func remember(_ found: String) {
         address = found
         UserDefaults.standard.set(found, forKey: "timerAddress")
+    }
+
+    /// For the self-test: the tablet as if it showed this screen now.
+    func pretend(_ screen: String) {
+        loop?.cancel()
+        loop = nil
+        on = true
+        var made = TimerAnswer()
+        made.v = (answer?.v ?? 0) + 1
+        made.now = Date().timeIntervalSince1970 * 1000
+        made.show = "Self-test"
+        made.screen = screen
+        answer = made
+        offset = 0
+        heard = Date()
+        link = .linked
+        changed?()
     }
 
     private func start() {

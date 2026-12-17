@@ -10,7 +10,7 @@ import UIKit
 final class Show: ObservableObject {
     enum Phase { case idle, countdown, opening, framing, running, paused, stopping }
 
-    @Published var phase = Phase.idle
+    @Published var phase = Phase.idle { didSet { keepAwake() } }
     @Published var level = 0.0
     @Published var line = Sensitivity.auto.on
     @Published var learning = false
@@ -36,7 +36,7 @@ final class Show: ObservableObject {
     /// photos meanwhile.
     @Published var moving = false
     /// The camera is on before a show, so the stage can be marked.
-    @Published var aiming = false
+    @Published var aiming = false { didSet { keepAwake() } }
     /// What a mode that follows its subject says it sees.
     @Published var stageWord = ""
     @Published var onStage = true
@@ -45,6 +45,12 @@ final class Show: ObservableObject {
     @Published var stageMark: CGPoint?
     /// The place marked with a tap. Nil: the middle of the picture.
     @Published var stage: Stage?
+
+    /// Auto mode: the Stage Timer presses Start, Pause, Resume and Stop.
+    @AppStorage("autopilot") var autopilot = false
+    /// Goes up when the autopilot changes its mind about being armed.
+    @Published private var pilot = Autopilot()
+    private var pilotClock: Timer?
 
     /// What the camera is pointed at. Takes effect at the next Start.
     @AppStorage("mode") var mode = Mode.crowd
@@ -76,6 +82,7 @@ final class Show: ObservableObject {
     let timer: StageTimer
     /// What the timer last said, to log only a change.
     private var timerSaid = ""
+    private var timerAsked = Date.distantPast
     let zoomStops = Camera.zoomStops()
     private let listener = Listener()
     private let locator = Locator()
@@ -86,7 +93,12 @@ final class Show: ObservableObject {
     private let mover = Mover()
     private var steady = Steady()
     /// Which place the phone stands in, counted per show from 1.
-    private var position = 1
+    private var position = 1 { didSet { (director as? CrowdDirector)?.position = position } }
+    /// Which part of the evening: each half has its own photo allowance.
+    private var part = 1
+    private var closedAt = Date()
+    /// Goes up whenever the picture before a show is switched on or off.
+    private var glance = 0
     /// The phone was moved while the show was paused.
     private var movedInPause = false
     private var lastFelt = Date()
@@ -118,22 +130,131 @@ final class Show: ObservableObject {
     init(store: ShowStore, diary: Diary, timer: StageTimer) {
         self.store = store; self.diary = diary; self.timer = timer
         timer.changed = { [weak self] in self?.heardTimer() }
+        if !SelfTest.wanted, !Tour.wanted { watchTablet() }
+    }
+
+    func watchTablet() {
+        pilotClock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.steer() }
+        }
+    }
+
+    // MARK: by the Stage Timer
+
+    /// Auto mode is on and waits for, or runs, tonight's show.
+    var armed: Bool { autopilot && timer.on && chosen && !pilot.done }
+
+    /// The switch on the screen. Switching it on again after a show arms it
+    /// for the next one.
+    func setAuto(_ on: Bool) {
+        autopilot = on
+        pilot.arm()
+        word = ""
+        if on, active { pilot.byHand(tabletSays, time: Date().timeIntervalSinceReferenceDate) }
+        keepAwake()
+        // Ask now: nobody will be there to answer when the show starts.
+        if on { Task { if await !Listener.allowed() { note = "Microphone access is off. Settings, IYF Cam." } } }
+    }
+
+    private var tabletSays: Autopilot.Want? {
+        guard timer.live, let answer = timer.answer else { return nil }
+        return Autopilot.want(answer, at: Date().timeIntervalSince1970 * 1000 + timer.offset)
+    }
+
+    /// Once a second: does the tablet want something else than we do?
+    private func steer() {
+        guard armed else { return }
+        keepAwake()
+        let doing: Autopilot.Doing
+        switch phase {
+        case .idle: doing = .idle
+        case .framing, .running: doing = .running
+        case .paused: doing = .paused
+        case .countdown, .opening, .stopping: doing = .busy
+        }
+        let now = Date().timeIntervalSinceReferenceDate
+        guard let order = pilot.next(tabletSays, doing: doing, time: now) else { return }
+        let why: [String: Any] = ["order": order.rawValue, "screen": timer.answer?.screen ?? "", "link": timer.link.rawValue]
+        if let show = record { store.log(show, "auto", why) }
+        Task {
+            switch order {
+            case .start:
+                await start(wait: 0)
+                if let show = record { store.log(show, "auto", why) }
+                if phase == .idle { pilot.failed(at: now) }
+            case .resume:
+                await resume(wait: 0)
+                if phase == .paused { pilot.failed(at: now) }
+            case .pause: pause()
+            case .stop:
+                await stop(quiet: true)
+                pilot.stopped()
+                keepAwake()
+            }
+        }
+    }
+
+    enum Press { case start, pause, resume, stop }
+
+    /// A button pressed by hand. Auto mode leaves it at that until the
+    /// evening moves on; a Stop by hand ends it for tonight.
+    func press(_ button: Press) async {
+        let now = Date().timeIntervalSinceReferenceDate
+        switch button {
+        case .start:
+            if pilot.done { pilot.arm() }
+            pilot.byHand(tabletSays, time: now)
+            await start()
+        case .pause:
+            pilot.byHand(tabletSays, time: now)
+            pause()
+        case .resume:
+            pilot.byHand(tabletSays, time: now)
+            await resume()
+        case .stop:
+            let ran = record != nil && phase != .countdown
+            await stop()
+            if ran { pilot.stopped() }
+            keepAwake()
+        }
+    }
+
+    /// The phone must not lock itself during a show, while the picture is
+    /// on, or while it waits for the tablet: a locked phone cannot start.
+    private func keepAwake() {
+        let wanted = active || aiming || armed
+        if UIApplication.shared.isIdleTimerDisabled != wanted { UIApplication.shared.isIdleTimerDisabled = wanted }
     }
 
     /// The Stage Timer said something new: who is on stage goes to the
     /// mode and into the log. Between shows, a show whose photos have no
     /// names yet gets them from the timer's log.
     private func heardTimer() {
-        let act = timer.onStage()
-        director.onStage = act
-        guard let show = record else {
+        tellDirector()
+        guard record != nil else {
             if timer.live { nameLate() }
             return
         }
-        let said = "\(timer.link.rawValue)/\(act?.slot ?? "")"
+        noteTimer()
+    }
+
+    /// Who is on changes with the clock too, not only with an answer: the
+    /// end of a set can lie a moment ahead of the answer that brought it.
+    /// So this runs once a second during a show as well.
+    private func tellDirector() {
+        timerAsked = Date()
+        director.heard(on: timer.onStage(), off: timer.offStage())
+    }
+
+    private func noteTimer() {
+        guard let show = record else { return }
+        let act = timer.onStage()
+        let name = director.onStage
+        let said = "\(timer.link.rawValue)/\(act?.slot ?? "")/\(name?.slot ?? "")"
         guard said != timerSaid else { return }
         timerSaid = said
         store.log(show, "timer", ["link": timer.link.rawValue, "slot": act?.slot ?? "", "on": act?.tag ?? "",
+                                  "photos_for": name?.tag ?? "",
                                   "role": act?.role ?? "", "screen": timer.answer?.screen ?? "",
                                   "offset_ms": Int(timer.offset)])
     }
@@ -144,12 +265,16 @@ final class Show: ObservableObject {
         guard let answer = timer.answer, !answer.log.isEmpty else { return }
         for var show in store.shows where show.id != record?.id && Date().timeIntervalSince(show.started) < 36 * 3600
             && show.photos.contains(where: { $0.act == nil }) {
-            let named = Onstage.fill(&show.photos, log: answer.log, offset: timer.offset)
+            let named = Onstage.fill(&show.photos, log: answer.log, offset: timer.offset, echo: echo(show))
             guard named > 0 else { continue }
             store.save(show)
             store.note(show, "timer_named", ["photos": named, "late": true, "offset_ms": Int(timer.offset)])
         }
     }
+
+    /// Only a crowd photo may be named after a set that is over: on a
+    /// stage somebody else may be standing there by then.
+    private func echo(_ show: ShowRecord) -> Double { show.kind == .crowd ? Onstage.echo : 0 }
 
     var active: Bool { phase != .idle }
     /// The show being recorded into; it cannot be deleted meanwhile.
@@ -181,10 +306,13 @@ final class Show: ObservableObject {
         // started before; laughs and seats count on from there.
         director = Directors.make(Mode.ready(mode))
         director.stage = stage ?? .middle
-        let fromTimer = timer.showName
-        director.onStage = timer.onStage()
+        // A self-test gets a folder of its own, gone at Stop. With the
+        // timer's name it would carry on in the last real show.
+        let testing = CommandLine.arguments.contains("-selftest")
+        let fromTimer = testing ? nil : timer.showName
+        tellDirector()
         timerSaid = ""
-        let begun = store.begin(diary.show(), named: fromTimer, mode: director.mode)
+        let begun = store.begin(testing ? nil : diary.show(), named: fromTimer, mode: director.mode)
         let show = begun.show
         record = show
         laughs = show.laughs; kept = show.photos.count; added = 0
@@ -195,6 +323,8 @@ final class Show: ObservableObject {
         director.reset(after: show.photos)
         // A new Start may be a new place: its photos get their own number.
         position = Position.next(after: show.photos)
+        let before = show.photos.map(\.taken).max()
+        part = Part.next(after: show.photos, rested: before.map { Date().timeIntervalSince(max($0, show.ended ?? $0)) } ?? 0)
         trigger = LaughTrigger(on: sensitivity.on)
         line = trigger.on
         guard await open() else {
@@ -205,7 +335,6 @@ final class Show: ObservableObject {
             return
         }
 
-        UIApplication.shared.isIdleTimerDisabled = true
         watchBattery()
         readHealth()
         healthTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
@@ -215,7 +344,7 @@ final class Show: ObservableObject {
                                   "limit": photoLimit, "battery": battery,
                                   "show": show.title ?? "", "carried_on": begun.carriedOn,
                                   "name_from": fromTimer != nil ? "timer" : (show.title == nil ? "none" : "calendar"),
-                                  "position": position, "mode": director.mode.rawValue])
+                                  "position": position, "part": part, "auto": armed, "mode": director.mode.rawValue])
         logSettings(show)
         Task { await self.findPlace() }
         frame()
@@ -236,6 +365,8 @@ final class Show: ObservableObject {
                      "gate_memory": gate.memory, "gate_music_on": gate.musicOn, "gate_speech_on": gate.speechOn,
                      "gate_music_off": gate.musicOff, "gate_speech_off": gate.speechOff, "gate_talk": gate.talk,
                      "gate_longest_hold": gate.longestHold,
+                     "moving_turn": steady.rough.turn, "moving_push": steady.rough.push, "calm": steady.calm,
+                     "calm_after_knock": steady.calmAfterKnock,
                      "timer_on": timer.on, "timer_link": timer.link.rawValue, "timer_offset_ms": Int(timer.offset),
                      "still_every": Study.stillEvery, "still_side": Study.stillSide, "shot_side": Study.shotSide]) { _, new in new }
         lines.merge(director.lines) { _, new in new }
@@ -255,7 +386,6 @@ final class Show: ObservableObject {
         let tapped = Date()
         let end = tapped.addingTimeInterval(Double(seconds))
         phase = .countdown
-        UIApplication.shared.isIdleTimerDisabled = true
         while true {
             let left = Countdown.left(until: end, now: Date())
             if left == 0 { break }
@@ -290,14 +420,16 @@ final class Show: ObservableObject {
         director.reset(after: show.photos)
         if movedInPause { nextPosition() }
         movedInPause = false
+        part = Part.next(after: show.photos, rested: Date().timeIntervalSince(closedAt))
         phase = .opening
         guard await open() else { phase = .paused; return }
-        store.log(show, "resume", ["battery": battery, "line": trigger.on, "position": position])
+        store.log(show, "resume", ["battery": battery, "line": trigger.on, "position": position, "part": part, "auto": armed])
         logSettings(show)
         frame()
     }
 
-    func stop() async {
+    /// `quiet`: nobody is there to look at the photos now.
+    func stop(quiet: Bool = false) async {
         if phase == .countdown {
             // Nothing is open, so there is nothing to put away. Before a
             // show that is back to the start; after a pause, back to paused.
@@ -306,7 +438,6 @@ final class Show: ObservableObject {
                 phase = .idle
                 mover.stop()
                 moving = false
-                UIApplication.shared.isIdleTimerDisabled = aiming
                 word = "Start called off."
             } else {
                 phase = .paused
@@ -326,14 +457,13 @@ final class Show: ObservableObject {
         healthTimer?.invalidate()
         batteryWatch.forEach(NotificationCenter.default.removeObserver)
         batteryWatch = []
-        UIApplication.shared.isIdleTimerDisabled = false
         readHealth()
         show.ended = Date()
         show.laughs = laughs
         // Photos taken while the timer did not answer get their names from
         // its log as last heard. No waiting for the tablet here.
         if let answer = timer.answer {
-            let named = Onstage.fill(&show.photos, log: answer.log, offset: timer.offset)
+            let named = Onstage.fill(&show.photos, log: answer.log, offset: timer.offset, echo: echo(show))
             if named > 0 { store.log(show, "timer_named", ["photos": named, "late": false, "offset_ms": Int(timer.offset)]) }
         }
         store.save(show)
@@ -351,6 +481,8 @@ final class Show: ObservableObject {
             store.delete(show)
         } else if added == 0 {
             word = "Stopped. No new photos."
+        } else if quiet {
+            word = "Show over. \(show.photos.count) photos."
         } else {
             finished = show.id
         }
@@ -395,6 +527,7 @@ final class Show: ObservableObject {
 
     /// Camera and microphone off.
     private func close() {
+        closedAt = Date()
         framing?.cancel()
         framing = nil
         listener.stop()
@@ -452,14 +585,16 @@ final class Show: ObservableObject {
 
     // MARK: aiming and following
 
-    /// Camera on before the show, for a mode whose subject is marked with
-    /// a tap. Nothing is recorded.
+    /// Camera on before the show: the screen shows what the photos will
+    /// show, and in comedian mode the stage is marked with a tap. Nothing
+    /// is recorded.
     func aim() async {
         guard phase == .idle, !aiming else { return }
         note = ""
-        word = ""
+        glance += 1
+        let mine = glance
         guard await Camera.allowed() else { note = "Camera access is off. Settings, IYF Cam."; return }
-        guard phase == .idle, !aiming else { return }
+        guard phase == .idle, !aiming, glance == mine else { return }
         director = Directors.make(Mode.ready(mode))
         director.stage = stage ?? .middle
         do {
@@ -468,16 +603,21 @@ final class Show: ObservableObject {
             note = "Could not start: \(error.localizedDescription)"
             return
         }
+        // Switched off, or a show begun, while the camera was opening.
+        guard glance == mine, phase == .idle || phase == .countdown else {
+            if phase == .idle, !aiming { camera.stop() }
+            return
+        }
         zoomNow = zoom > 0 ? zoom : 1
         director.zoom = zoomNow
         camera.setShutter(director.shutter)
         camera.setPhotoWidth(director.photoWidth) { _, _ in }
         aiming = true
-        UIApplication.shared.isIdleTimerDisabled = true
         director.watch(with: camera) { [weak self] sight in self?.saw(sight) }
     }
 
     func endAim() {
+        glance += 1
         guard aiming else { return }
         aiming = false
         director.unwatch(camera)
@@ -486,7 +626,6 @@ final class Show: ObservableObject {
         stageMark = nil
         stageWord = ""
         onStage = true
-        UIApplication.shared.isIdleTimerDisabled = false
     }
 
     /// A mode was picked on the welcome screen. Not kept: the app asks at each start.
@@ -495,6 +634,9 @@ final class Show: ObservableObject {
     func enter(_ wanted: Mode) {
         guard phase == .idle else { return }
         choose(wanted)
+        word = ""
+        // Each time the phone is set up it waits for the next show.
+        pilot.arm()
         chosen = true
     }
 
@@ -503,6 +645,7 @@ final class Show: ObservableObject {
         guard phase == .idle else { return }
         endAim()
         chosen = false
+        keepAwake()
     }
 
     /// Another mode for the next show.
@@ -524,6 +667,7 @@ final class Show: ObservableObject {
         let place = Turn.upright(native, angle: camera.angle)
         let marked = Stage(x: place.x, y: place.y, zoom: zoomNow)
         stage = marked
+        if phase == .idle { word = "" }
         director.stage = marked
         camera.pointAt(native)
         stageMark = screen
@@ -605,9 +749,12 @@ final class Show: ObservableObject {
                 // are wrong and the zoom may no longer fit.
                 nextPosition()
                 director.reset(after: show.photos)
-                // The mark was a place in the old picture.
-                stage = nil
-                director.stage = .middle
+                // The mark was a place in the old picture. A phone that
+                // was only shaken still points at it.
+                if degrees >= steady.turned {
+                    stage = nil
+                    director.stage = .middle
+                }
                 store.log(show, "new_place", ["position": position])
                 frame()
             } else {
@@ -666,6 +813,7 @@ final class Show: ObservableObject {
         // The show's own clock, so pauses do not confuse the timing.
         var sound = heardSound
         sound.time = Date().timeIntervalSince(clockStart)
+        if Date().timeIntervalSince(timerAsked) >= 1 { tellDirector(); noteTimer() }
         level = sound.reaction
         let held = gate.feed(sound)
         if held != music {
@@ -737,8 +885,8 @@ final class Show: ObservableObject {
         let wanted: Int? = cue == .laugh ? nil : (cue == .gesture || cue == .face ? 3 : 2)
         while phase == .running, !moving, photos.count < most,
               wanted.map({ photos.count < $0 }) ?? (laughing || photos.count < fewest) {
+            let asked = Date()
             do {
-                let asked = Date()
                 photos.append(try await camera.shoot(quick: director.quickBursts))
                 cameraMs.append(Int(Date().timeIntervalSince(asked) * 1000))
                 took.append(Int(Date().timeIntervalSince(seen) * 1000))
@@ -746,7 +894,10 @@ final class Show: ObservableObject {
                 if let show = record { store.log(show, "shot_failed", ["error": "\(error)"]) }
                 break
             }
-            try? await Task.sleep(for: gap)
+            // One every `gap`, counted from when the last was asked for: a
+            // slow camera has had its wait already.
+            let rest = gap - .seconds(Date().timeIntervalSince(asked))
+            if rest > .zero { try? await Task.sleep(for: rest) }
         }
         guard !photos.isEmpty, let show = record else { return }
         let light = camera.light
@@ -779,7 +930,7 @@ final class Show: ObservableObject {
         let stamp = DateFormatter()
         stamp.dateFormat = "HHmmss-SSS"
         // With the timer linked a performer's photos carry their tag, not a number.
-        let act = timer.onStage()
+        let act = director.onStage
         let prefix = keeper.prefix.map { act?.tag ?? $0 }
         let name = [prefix, stamp.string(from: Date()), keeper.suffix].compactMap { $0 }.joined(separator: "_")
         var photo = PhotoRecord(id: name, laugh: laugh, taken: Date(), score: keeper.score,
@@ -787,6 +938,7 @@ final class Show: ObservableObject {
                                 tilt: steady.tilt.map { ($0 * 10).rounded() / 10 },
                                 who: keeper.who, cut: keeper.cut, frame: keeper.frame, cue: keeper.cue)
         photo.act = act
+        photo.part = part
         do {
             try store.write(data, for: photo, in: show)
         } catch {

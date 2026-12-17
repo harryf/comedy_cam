@@ -19,46 +19,77 @@ struct ShowView: View {
     @State private var settingsOpen = false
     @State private var showsOpen = false
     @State private var review: Shown?
+    /// The picture before a show was switched off to spare the battery.
+    @State private var napping = false
+    @Environment(\.scenePhase) private var scene
     private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
     struct Shown: Identifiable { let id: String }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            CameraPreview(camera: show.camera, live: (show.active || show.aiming) && !dark)
-                .ignoresSafeArea()
-                .opacity(show.phase == .running || show.phase == .framing || show.aiming ? 1 : 0.2)
-            if show.marks, !dark {
-                // A tap on the picture marks the stage.
-                Color.clear.contentShape(Rectangle()).ignoresSafeArea()
-                    .onTapGesture(coordinateSpace: .global) { point in
-                        lastTouch = Date()
-                        show.mark(at: point)
+        GeometryReader { room in
+            let inset = room.safeAreaInsets
+            let width = room.size.width + inset.leading + inset.trailing
+            let height = room.size.height + inset.top + inset.bottom
+            let wide = width > height
+            // On its side the whole picture stands on the left and the
+            // controls beside it: nothing covers what the camera sees.
+            let side = min(height * 4 / 3, width * 0.66)
+            ZStack(alignment: .leading) {
+                Color.black
+                CameraPreview(camera: show.camera, live: (show.active || show.aiming) && !dark)
+                    .opacity(pictured ? 1 : 0.2)
+                    .frame(width: wide ? side : width)
+                if show.marks, !dark {
+                    // A tap on the picture marks the stage.
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture(coordinateSpace: .global) { point in
+                            lastTouch = Date()
+                            show.mark(at: point)
+                        }
+                        .accessibilityLabel("The live picture. Tap the stage.")
+                    SightMarks(box: show.subjectBox, mark: show.stageMark)
+                }
+                if wide {
+                    if show.phase == .idle, !show.aiming { chooser.frame(width: side) }
+                    beside
+                        .frame(width: width - side - 12 - max(Brand.pad, inset.trailing))
+                        .padding(.vertical, 10)
+                        .offset(x: side + 12)
+                } else {
+                    VStack(spacing: 10) {
+                        topBar.frame(height: Brand.touch)
+                        middle.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        statusRow.frame(minHeight: 34)
+                        meter.opacity(meterShown ? 1 : 0)
+                        buttons
                     }
-                    .accessibilityLabel("The live picture. Tap the stage.")
-                SightMarks(box: show.subjectBox, mark: show.stageMark)
+                    .padding(.horizontal, Brand.pad)
+                    .padding(.top, 10 + inset.top).padding(.bottom, 12 + inset.bottom)
+                }
+                if dark { darkScreen }
             }
-
-            VStack(spacing: 10) {
-                topBar.frame(height: Brand.touch)
-                middle.frame(maxWidth: .infinity, maxHeight: .infinity)
-                statusRow.frame(minHeight: 34)
-                meter.opacity(meterShown ? 1 : 0)
-                buttons
-            }
-            .padding(.horizontal, Brand.pad).padding(.top, 10).padding(.bottom, 12)
-
-            if dark { darkScreen }
+            .frame(width: width, height: height)
+            .ignoresSafeArea()
         }
+        .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
         .simultaneousGesture(TapGesture().onEnded { lastTouch = Date() })
         .onReceive(tick) { _ in
-            if show.phase == .running, !dark, !settingsOpen, Date().timeIntervalSince(lastTouch) > 30 { setDark(true) }
+            let quiet = Date().timeIntervalSince(lastTouch)
+            let alone = !settingsOpen && !showsOpen && review == nil
+            // Waiting for the tablet, or resting in the break, is as dark
+            // as the show itself.
+            let waits = show.armed && (show.phase == .idle || show.phase == .paused)
+            if !dark, alone, quiet > 30, show.phase == .running || waits { setDark(true) }
+            // Nobody has touched it for a while: the picture costs battery.
+            if show.phase == .idle, !waits, !napping, quiet > 180 { napping = true }
         }
         .onChange(of: show.phase) { _, phase in
             lastTouch = Date()
-            if phase != .running { setDark(false) }
+            // Started and stopped by the tablet, the screen stays as it was:
+            // it must not light up in the room.
+            if phase != .running, !show.autopilot { setDark(false) }
         }
         .onChange(of: show.finished) { _, id in
             guard let id else { return }
@@ -71,10 +102,34 @@ struct ShowView: View {
             Turning.allow(reading ? .allButUpsideDown : turns)
         }
         .onChange(of: show.mode) { _, _ in Turning.allow(turns) }
+        .onChange(of: wantsPicture, initial: true) { _, wanted in
+            if wanted { Task { await show.aim() } } else if show.phase == .idle { show.endAim() }
+        }
+        // A locked or left phone gets its brightness back.
+        .onChange(of: scene) { _, now in
+            // Asleep first: the picture coming on would keep the phone from
+            // locking after a show that ended by itself.
+            napping = now != .active
+            if now != .active { setDark(false) } else { lastTouch = Date() }
+        }
         .onAppear { Turning.allow(turns) }
         .sheet(isPresented: $settingsOpen) { SettingsView() }
         .sheet(isPresented: $showsOpen) { ShowsView() }
         .sheet(item: $review) { shown in NavigationStack { ReviewView(showID: shown.id, closes: true) } }
+    }
+
+    /// Before a show the screen shows what the camera sees.
+    private var wantsPicture: Bool {
+        show.phase == .idle && !napping && !dark && !settingsOpen && !showsOpen && review == nil
+            && !Tour.wanted && !(SelfTest.wanted && !SelfTest.looking)
+    }
+
+    private var pictured: Bool {
+        switch show.phase {
+        case .running, .framing: return true
+        case .countdown, .opening, .idle: return show.aiming
+        case .paused, .stopping: return false
+        }
     }
 
     /// Crowd photos are shot with the phone on its side. A comedian is
@@ -86,13 +141,17 @@ struct ShowView: View {
     private var status: (text: String, tone: Tone) {
         switch show.phase {
         case .idle:
+            if show.aiming, show.stage == nil, Mode.ready(show.mode).aims {
+                return ("Tap the stage: banner, mic stand or back wall", .loud)
+            }
+            if show.armed { return timer.live ? ("Auto: starts with the show", .good) : ("Auto: looking for the tablet", .wait) }
             guard show.aiming else { return ("", .quiet) }
-            if show.stage == nil { return ("Tap the stage: banner, mic stand or back wall", .loud) }
+            guard Mode.ready(show.mode).aims else { return ("This is what the camera sees", .quiet) }
             return ("Stage marked. \(show.stageWord.isEmpty ? "Looking" : show.stageWord). Then Start.", .good)
         case .countdown: return ("Put the phone in place. It starts once it stands still.", .loud)
         case .opening: return ("Starting", .wait)
         case .framing: return show.moving ? ("Moved, waiting", .wait) : (Mode.ready(show.mode).finding, .wait)
-        case .paused: return ("Paused", .quiet)
+        case .paused: return (show.armed ? "Break. Goes on with the show" : "Paused", .quiet)
         case .stopping: return ("Stopping", .quiet)
         case .running:
             if show.moving { return ("Moved, waiting", .wait) }
@@ -114,20 +173,72 @@ struct ShowView: View {
                     HStack(spacing: Brand.gap) { laughChip; factChips }
                     HStack(spacing: Brand.gap) { factChips }
                 }
-            } else if show.aiming, show.phase == .idle {
-                zoomMenu
             } else if show.phase == .idle {
-                RoundIcon(icon: "chevron.left", label: "Choose crowd or comedian") { show.leave() }
+                back
+                if show.aiming { zoomMenu }
             }
             Spacer(minLength: 0)
-            if show.phase == .running || show.phase == .framing {
-                RoundIcon(icon: "camera.fill", label: "Take a photo now") { show.shootNow() }
+            tools
+        }
+    }
+
+    private var back: some View {
+        RoundIcon(icon: "chevron.left", label: "Choose crowd or comedian") { show.leave() }
+    }
+
+    @ViewBuilder private var tools: some View {
+        if show.phase == .running || show.phase == .framing {
+            RoundIcon(icon: "camera.fill", label: "Take a photo now") { show.shootNow() }
+        }
+        RoundIcon(icon: "photo.stack", label: "Shows and photos") { showsOpen = true }
+        RoundIcon(icon: "gearshape.fill", label: "Settings") { settingsOpen = true }
+    }
+
+    // MARK: beside the picture
+
+    /// The controls of a phone on its side, in one column. The same bands
+    /// as upright; the buttons stand at the bottom and never move.
+    private var beside: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: Brand.gap) {
+                if show.phase == .idle { back }
+                Spacer(minLength: 0)
+                tools
             }
-            if show.aiming, show.phase == .idle {
-                RoundIcon(icon: "xmark", label: "Stop aiming") { show.endAim() }
+            .frame(height: Brand.touch)
+            if show.active, show.phase != .countdown {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { laughChip; factChips }
+                    HStack(spacing: 6) { factChips }
+                }
             }
-            RoundIcon(icon: "photo.stack", label: "Shows and photos") { showsOpen = true }
-            RoundIcon(icon: "gearshape.fill", label: "Settings") { settingsOpen = true }
+            statusRow
+            if show.phase == .countdown {
+                CountRing(count: show.count, from: max(show.countdown, show.count, 1)).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
+            if show.phase == .idle || show.phase == .paused {
+                if show.phase == .idle, show.aiming { zoomMenu }
+                autoSwitch
+            }
+            if meterShown, show.phase != .paused { meter }
+            startButton(height: 52)
+            HStack(spacing: 8) { pauseButton(height: 52); stopButton(height: 52) }
+        }
+    }
+
+    /// Auto mode, where the Stage Timer is in use.
+    @ViewBuilder private var autoSwitch: some View {
+        if timer.on {
+            Toggle(isOn: Binding(get: { show.armed }, set: { show.setAuto($0) })) {
+                Text("Auto").font(Brand.poster(18)).textCase(.uppercase).kerning(0.5).foregroundStyle(Brand.cream)
+            }
+            .tint(Brand.yellow)
+            .padding(.horizontal, 12).frame(height: Brand.touch)
+            .background(Brand.glass, in: Capsule())
+            .overlay { Capsule().strokeBorder(Brand.faint, lineWidth: 1) }
+            .accessibilityHint("The Stage Timer starts, pauses and stops the camera")
         }
     }
 
@@ -155,7 +266,7 @@ struct ShowView: View {
             ForEach(show.zoomStops, id: \.self) { stop in Button(zoomName(stop)) { show.setZoom(stop) } }
         } label: {
             Chip(icon: "plus.magnifyingglass",
-                 text: show.zoom == 0 ? "Auto, now \(zoomName(show.zoomNow))" : zoomName(show.zoom))
+                 text: show.zoom == 0 ? "Zoom auto, \(zoomName(show.zoomNow))" : "Zoom \(zoomName(show.zoom))")
         }
         .accessibilityLabel("Zoom")
     }
@@ -179,18 +290,25 @@ struct ShowView: View {
         switch show.phase {
         case .countdown: CountRing(count: show.count, from: max(show.countdown, show.count, 1))
         case .idle:
-            if show.aiming { Color.clear.allowsHitTesting(false) } else { chooser }
+            VStack {
+                autoSwitch.frame(maxWidth: 200)
+                Spacer(minLength: 0)
+                if !show.aiming { chooser; Spacer(minLength: 0) }
+            }
         default: Color.clear.allowsHitTesting(false)
         }
     }
 
-    /// Before a show: the mode that was chosen, and for the comedian the way to aim.
+    /// In the picture's place while the camera is off before a show.
     private var chooser: some View {
         VStack(spacing: 18) {
             lockup(full: true)
-            if Mode.ready(show.mode).aims {
-                BigButton(title: "Aim at the stage", icon: "scope", kind: .quiet, height: 44) { Task { await show.aim() } }
-                    .frame(maxWidth: 308)
+            if napping {
+                BigButton(title: "Show the picture", icon: "eye.fill", kind: .quiet, height: 44) {
+                    lastTouch = Date()
+                    napping = false
+                }
+                .frame(maxWidth: 308)
             }
         }
     }
@@ -213,34 +331,41 @@ struct ShowView: View {
     // MARK: status band
 
     private var statusRow: some View {
-        HStack(spacing: 10) {
-            if !show.note.isEmpty {
-                NoteBanner(text: show.note)
-            } else if show.active || show.aiming {
-                StatusPill(text: status.text, tone: status.tone)
-            } else if !show.word.isEmpty {
-                StatusPill(text: show.word, tone: .good)
-            } else {
-                Text(Mode.ready(show.mode).hint)
-                    .font(.subheadline).foregroundStyle(Brand.muted).lineLimit(3).minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            if !billed.isEmpty {
-                Text(billed).font(Brand.poster(17)).textCase(.uppercase).kerning(0.5)
-                    .foregroundStyle(Brand.cream).lineLimit(1)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Brand.glass, in: Capsule())
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { statusWord; Spacer(minLength: 0); bill }
+            VStack(alignment: .leading, spacing: 6) { statusWord; bill }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .animation(.easeOut(duration: 0.2), value: status.text)
+    }
+
+    @ViewBuilder private var statusWord: some View {
+        if !show.note.isEmpty {
+            NoteBanner(text: show.note)
+        } else if show.phase == .idle, !show.word.isEmpty {
+            StatusPill(text: show.word, tone: .good)
+        } else if !status.text.isEmpty {
+            StatusPill(text: status.text, tone: status.tone)
+        } else {
+            Text(Mode.ready(show.mode).hint)
+                .font(.subheadline).foregroundStyle(Brand.muted).lineLimit(4).minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var bill: some View {
+        if !billed.isEmpty {
+            Text(billed).font(Brand.poster(17)).textCase(.uppercase).kerning(0.5)
+                .foregroundStyle(Brand.cream).lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Brand.glass, in: Capsule())
+        }
     }
 
     /// The show's name: while it runs the one it was started under, before
     /// that the one the Stage Timer has loaded.
     private var billed: String {
         if show.active { return show.showTitle }
-        return show.aiming ? "" : (timer.showName.map(ShowName.clean) ?? "")
+        return timer.showName.map(ShowName.clean) ?? ""
     }
 
     private var meterShown: Bool { show.phase == .running || show.phase == .framing || show.phase == .paused }
@@ -266,17 +391,25 @@ struct ShowView: View {
     // MARK: buttons
 
     private var buttons: some View {
-        HStack(spacing: 12) {
-            BigButton(title: "Start", icon: "play.fill", on: show.phase == .idle) { Task { await show.start() } }
-            if show.phase == .paused {
-                BigButton(title: "Resume", icon: "play.fill") { Task { await show.resume() } }
-            } else {
-                BigButton(title: "Pause", icon: "pause.fill", kind: .quiet,
-                          on: show.phase == .running || show.phase == .framing) { show.pause() }
-            }
-            BigButton(title: "Stop", icon: "stop.fill", kind: .danger,
-                      on: show.active && show.phase != .stopping && show.phase != .opening) { Task { await show.stop() } }
+        HStack(spacing: 12) { startButton(); pauseButton(); stopButton() }
+    }
+
+    private func startButton(height: CGFloat = 56) -> some View {
+        BigButton(title: "Start", icon: "play.fill", on: show.phase == .idle, height: height) { Task { await show.press(.start) } }
+    }
+
+    @ViewBuilder private func pauseButton(height: CGFloat = 56) -> some View {
+        if show.phase == .paused {
+            BigButton(title: "Resume", icon: "play.fill", height: height) { Task { await show.press(.resume) } }
+        } else {
+            BigButton(title: "Pause", icon: "pause.fill", kind: .quiet,
+                      on: show.phase == .running || show.phase == .framing, height: height) { Task { await show.press(.pause) } }
         }
+    }
+
+    private func stopButton(height: CGFloat = 56) -> some View {
+        BigButton(title: "Stop", icon: "stop.fill", kind: .danger,
+                  on: show.active && show.phase != .stopping && show.phase != .opening, height: height) { Task { await show.press(.stop) } }
     }
 
     /// Black screen for the show: saves the battery and does not light the room.
@@ -284,7 +417,7 @@ struct ShowView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 6) {
-                Text("\(show.laughs) laughs, \(show.kept) photos").font(Brand.poster(22)).textCase(.uppercase).kerning(0.6)
+                Text(darkWord).font(Brand.poster(22)).textCase(.uppercase).kerning(0.6)
                 Text("Tap to wake").font(.footnote)
             }
             .monospacedDigit()
@@ -293,6 +426,16 @@ struct ShowView: View {
         .onTapGesture {
             lastTouch = Date()
             setDark(false)
+        }
+    }
+
+    /// Seen from a few steps away: is all well?
+    private var darkWord: String {
+        switch show.phase {
+        case .idle where show.armed: return timer.live ? "Auto: waiting for the show" : "Auto: no tablet"
+        case .idle: return show.word
+        case .paused: return "Break. \(show.kept) photos"
+        default: return "\(show.laughs) laughs, \(show.kept) photos"
         }
     }
 
@@ -348,6 +491,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("keepEach") private var keepEach = 4
     @AppStorage("steadyEvery") private var steadyEvery = 20
+    @AppStorage("aroundRoom") private var aroundRoom = true
 
     var body: some View {
         NavigationStack {
@@ -373,7 +517,7 @@ struct SettingsView: View {
                     Stepper(steadyEvery == 0 ? "Only on laughs and act-outs" : "Also a photo every \(steadyEvery) s",
                             value: $steadyEvery, in: 0...120, step: 5)
                 } header: { Text("Comedian mode") } footer: {
-                    Text("The phone stands upright at the back of the room. Aim at the stage and tap where the comedian stands. Photos are taken when the crowd laughs, on a big gesture and in between; of each performer the best close and the best wide pictures are kept, from different moments. Performers are told apart by what they wear, and numbered comedian-01, comedian-02 from their first kept photo.")
+                    Text("The phone stands upright at the back of the room. The screen shows what the camera sees: tap where the comedian stands. Photos are taken when the crowd laughs, on a big gesture and in between; of each performer the best close and the best wide pictures are kept, from different moments. Performers are told apart by what they wear, and numbered comedian-01, comedian-02 from their first kept photo.")
                 }
                 Section {
                     Stepper(show.countdown == 0 ? "No wait" : "Wait at most \(show.countdown) s",
@@ -383,9 +527,10 @@ struct SettingsView: View {
                 }
                 Section {
                     Stepper("Keep \(show.keepPerLaugh) per laugh", value: $show.keepPerLaugh, in: 1...6)
-                    Stepper("At most \(show.photoLimit) per show", value: $show.photoLimit, in: 50...500, step: 25)
+                    Stepper("At most \(show.photoLimit) per half", value: $show.photoLimit, in: 50...500, step: 25)
+                    Toggle("Look all round the room", isOn: $aroundRoom)
                 } header: { Text("How many photos") } footer: {
-                    Text("Past the limit the weakest photo of the show is dropped each time a better one comes in. 150 photos are about 400 MB.")
+                    Text("Crowd mode keeps this many for each half, so a loud second half does not push out the first. Comedian mode keeps this many for the whole show. Past the limit the photo the show can best do without goes. 150 photos are about 400 MB. Looking all round the room finds the rows behind as well and spreads the photos over everybody; off, the people nearest the camera win. It takes effect at the next Start.")
                 }
                 Section {
                     if diary.allowed {
@@ -412,6 +557,7 @@ struct SettingsView: View {
                     Toggle("Use the Stage Timer", isOn: Binding(get: { timer.on }, set: { timer.turn($0) }))
                     if timer.on {
                         LabeledContent("Tablet", value: timer.status)
+                        Toggle("Auto: the tablet runs the camera", isOn: Binding(get: { show.autopilot }, set: { show.setAuto($0) }))
                         if CodeScanner.possible, !show.active, !show.aiming {
                             Button("Scan the tablet's QR code") { scanning = true }
                         }
@@ -423,8 +569,9 @@ struct SettingsView: View {
                         }
                     }
                 } header: { Text("Stage Timer") } footer: {
-                    Text("The tablet with the stage clock knows the show and who is on stage. On the same WiFi the app finds it by itself and only reads from it. Shows take the timer's show name, a comedian's photos carry their name, and crowd photos note who was on stage. If the WiFi hides the tablet, scan the QR code in its drawer or type its address; only the address is kept. Photos taken with no answer get their names once the timer answers again, up to 36 hours later.")
+                    Text("With Auto on, put the phone in its place on the crowd or comedian screen and leave the app open. It starts with the first set, rests from one minute after the break screen, goes on with the second half and stops two minutes after the end card. The buttons still work; Stop ends Auto for that show. If the tablet cannot be reached for three minutes while the phone waits, it starts by itself. The tablet with the stage clock knows the show and who is on stage. On the same WiFi the app finds it by itself and only reads from it. Shows take the timer's show name, a comedian's photos carry their name, and crowd photos note who was on stage. If the WiFi hides the tablet, scan the QR code in its drawer or type its address; only the address is kept. Photos taken with no answer get their names once the timer answers again, up to 36 hours later.")
                 }
+                GallerySettings()
                 Section {
                     Toggle("Copy to Photos when the show stops", isOn: $show.saveToPhotos)
                     Toggle("Record the room sound", isOn: $show.recordSound)
@@ -463,6 +610,7 @@ struct CameraPreview: UIViewRepresentable {
         let view = PreviewView()
         view.layer.session = camera.session
         view.layer.videoGravity = .resizeAspect
+        view.await(camera.session)
         camera.preview = view.layer
         return view
     }
@@ -478,6 +626,27 @@ struct CameraPreview: UIViewRepresentable {
         private var coordinator: AVCaptureDevice.RotationCoordinator?
         private var watch: NSKeyValueObservation?
         private weak var device: AVCaptureDevice?
+        private var begun: NSObjectProtocol?
+
+        /// The first picture ever comes before the layer has a connection:
+        /// turning it then does nothing. So it is turned again once the
+        /// camera says it runs, and whenever the screen changes shape.
+        func await(_ session: AVCaptureSession) {
+            begun = NotificationCenter.default.addObserver(forName: AVCaptureSession.didStartRunningNotification, object: session, queue: .main) { [weak self, weak session] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let session else { return }
+                    self.follow(session)
+                    self.turn()
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            turn()
+        }
+
+        deinit { if let begun { NotificationCenter.default.removeObserver(begun) } }
 
         /// Keeps the picture upright when the phone is turned.
         func follow(_ session: AVCaptureSession) {
@@ -485,15 +654,16 @@ struct CameraPreview: UIViewRepresentable {
             device = current
             let coordinator = AVCaptureDevice.RotationCoordinator(device: current, previewLayer: layer)
             self.coordinator = coordinator
-            apply(coordinator.videoRotationAngleForHorizonLevelPreview)
+            turn()
             watch = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] c, _ in
-                let angle = c.videoRotationAngleForHorizonLevelPreview
-                DispatchQueue.main.async { self?.apply(angle) }
+                DispatchQueue.main.async { self?.turn() }
             }
         }
 
-        private func apply(_ angle: CGFloat) {
-            guard let connection = layer.connection, connection.isVideoRotationAngleSupported(angle) else { return }
+        /// May be called at any time and as often as wanted.
+        private func turn() {
+            guard let angle = coordinator?.videoRotationAngleForHorizonLevelPreview, let connection = layer.connection,
+                  connection.videoRotationAngle != angle, connection.isVideoRotationAngleSupported(angle) else { return }
             connection.videoRotationAngle = angle
         }
     }

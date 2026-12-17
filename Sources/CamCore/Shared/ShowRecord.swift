@@ -47,6 +47,10 @@ public struct Look: Codable, Sendable, Equatable {
         self.crop = crop
         self.exposure = exposure
     }
+
+    /// What a new show starts with. A stage is lit warm already: the full
+    /// Club look turned faces orange there (first real show, 15 Dec 2026).
+    public static func usual(for mode: Mode) -> Look { Look(strength: mode == .comedian ? 0.35 : 0.7) }
 }
 
 /// One kept photo of a show.
@@ -67,6 +71,9 @@ public struct PhotoRecord: Codable, Identifiable, Sendable, Equatable {
     /// Which place of the phone in this show, from 1. Nil in shows from
     /// before positions.
     public var position: Int?
+    /// Which part of the evening, from 1: a new one after a long pause, so
+    /// the second half has an allowance of its own. Nil before 0.14.
+    public var part: Int?
     /// How crooked the phone stood, degrees clockwise seen from behind it.
     public var tilt: Double?
     /// Comedian mode: which performer of the show, from 1. Nil when nobody
@@ -119,9 +126,11 @@ public struct ShowRecord: Codable, Identifiable, Sendable, Equatable {
     public var shared: Date?
     /// What the camera was pointed at. Nil in shows from before modes.
     public var mode: Mode?
+    /// The show's public gallery on Google Drive, once it was sent there.
+    public var drive: DriveCopy?
 
     public init(id: String, started: Date, mode: Mode = .crowd) {
-        self.id = id; self.started = started; self.look = Look(); self.photos = []
+        self.id = id; self.started = started; self.look = .usual(for: mode); self.photos = []
         self.laughs = 0; self.saved = [:]; self.mode = mode
     }
 
@@ -146,14 +155,21 @@ public struct ShowRecord: Codable, Identifiable, Sendable, Equatable {
 public enum Budget {
     /// Ids to delete so that at most `limit` photos stay: the ones worth
     /// least to the set first (see `Variety`), never a photo taken by hand.
-    public static func over(_ photos: [PhotoRecord], limit: Int) -> [String] {
+    ///
+    /// `worth` says what each photo is worth to the set. The allowance is
+    /// for one part of the show (a half): only photos of the newest part go,
+    /// so a loud second half does not push the first one out.
+    public static func over(_ photos: [PhotoRecord], limit: Int,
+                            worth: ([PhotoRecord]) -> [String: Double] = Variety.values) -> [String] {
+        let part = photos.map { $0.part ?? 1 }.max() ?? 1
+        let photos = photos.filter { ($0.part ?? 1) == part }
         var extra = photos.count - limit
         guard extra > 0 else { return [] }
         // One at a time: taking a photo away changes what the rest are worth.
         var left = photos
         var gone: [String] = []
         while extra > 0 {
-            let values = Variety.values(left)
+            let values = worth(left)
             guard let weakest = left.filter({ !$0.byHand }).min(by: {
                 let a = values[$0.id] ?? $0.score, b = values[$1.id] ?? $1.score
                 return a == b ? $0.taken < $1.taken : a < b
@@ -163,5 +179,19 @@ public enum Budget {
             extra -= 1
         }
         return gone
+    }
+}
+
+/// The halves of an evening, told by how long the camera rested.
+public enum Part {
+    /// A rest at least this long is a break. Shorter: somebody moved the
+    /// phone or pressed Pause by mistake.
+    public static let rest = 300.0
+
+    /// The part a photo belongs to that is taken now. `rested`: seconds
+    /// since the camera was last on in this show.
+    public static func next(after photos: [PhotoRecord], rested: Double) -> Int {
+        guard let last = photos.map({ $0.part ?? 1 }).max() else { return 1 }
+        return rested >= rest ? last + 1 : last
     }
 }

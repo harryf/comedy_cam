@@ -1,12 +1,12 @@
 ---
 phase: climbing
-progress: 93/167
+progress: 103/187
 task: iPhone app photographing comedy shows: the laughing audience (built), the comedian (next)
 slug: crowd-camera
 project: crowd-camera
 started: 2026-12-11T11:45:00+01:00
-updated: 2026-12-12T11:45:00+01:00
-iteration: 9
+updated: 2026-12-17T12:30:00+01:00
+iteration: 10
 ---
 
 ## Problem
@@ -41,6 +41,27 @@ Choosing, cropping or captioning photos for ads (the bank tools do that). Import
 Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no images and we stop, we can delete it again (to avoid mess in the folder)." "in settings a can select a calendar to use and if the time range is about right, the folder for the show gets the name of the show and the time it starts. If I start and stop recording multiple times in the time range, it should append to the existing folder). Otherwise - if nothing matches the calendar - it reverts to a sensible default naming (basically what it has now)." Slack: "1 hour before and up to 2 hours after the show (if there are no other shows around the same time)"; title: "stripping any emojis and anything between square brackets including the brackets". "I want it to be possible to share via Airdrop and otherwise without necessarily save the photos to the photo app on my phone". "Once we've done the post processing of the images and airdropped them, it could be I want to delete the folder in the app and all the photos on the phone".
 
 ## Claims
+
+- [x] C168: Replayed on the first real show, the zoom moves less than half as often and takes back under a tenth of its moves within 5 s (703 and 281 before). Probe: `camlab zoom looks-*.jsonl --lens 4`: 273 and 25.
+- [x] C169: The host is not named after the act who has just left. Probe: `Encore` replayed on the first show's room pictures against the 37 unnamed photos, checked by eye: 16 named, 15 right.
+- [x] C170: Stage photos start with Club at 35% and the close cut holds the hair. Probe: one close cut of each of nine people from the first show, seen.
+- [x] C171: A short knock holds photos back for under a second, a real move for two (tests).
+- [ ] C172: At a show the picture is calm: no zoom going in and out while the comedian stands still. Probe: Harry's eyes, and the `zoom` lines of the pulled log.
+- [ ] C173: Close-up visits on the long lens give sharper close cuts and end when the head leaves the picture. Probe: pulled show, photos with zoom 4 (18 Pro).
+- [ ] C174: A comedian who stays after END SET keeps the name; the host is filed under between-sets. Probe: pulled show, `photos_for` in the `timer` lines.
+- [ ] C175: Crowd bursts run at about 0.6 s a photo, not 0.9. Probe: `took_ms` of the next crowd show.
+- [x] C176: The plan for a gallery adds, changes and drops the right photos, and leaves out what was taken out in Drive (tests).
+- [x] C177: A show goes to Drive into a folder of its own, and a second send adds no copies. Probe: `scripts/selftest.sh drive send` on a signed in phone.
+- [x] C178: The link opens for somebody who is not signed in, and no longer after it was closed. Probe: the same self-test, and the link in a browser.
+- [ ] C179: The link can be sent by WhatsApp from the app. Probe: Harry's hand.
+- [x] C180: The live picture stands right the first time crowd mode runs. Probe: `selftest.sh crowd turn`, the same angle in both rounds, on both phones.
+- [ ] C181: Before Start the whole picture is seen with nothing on it. Probe: Harry's eyes (the tour cannot show a live picture).
+- [x] C182: The autopilot starts, pauses, resumes and stops by the tablet's screens, holds a button pressed by hand, and records when the tablet is gone (tests, and `selftest.sh crowd auto` on both phones).
+- [ ] C183: The same at a real show with the real tablet. Probe: `auto` lines of the pulled log.
+- [ ] C184: After an automatic end the phone locks and the photos are there. Probe: the next show.
+- [x] C185: On last night's photos the new choice shows more of the room than the old one. Probe: `camlab room`, the contact sheets looked at.
+- [ ] C186: The same at a show, where whole bursts are judged. Probe: the pulled show, and `judge_ms` in the burst lines.
+- [ ] C187: Each half keeps its own 150. Probe: the pulled show, `part` of the photos.
 
 - [x] C1: Apple's sound classifier offers laughter, applause and cheering classes on this OS.
 - [x] C2: On a real set recording with the comedian on the PA, the listener finds laughs where Harry's own notes put them and none in a stretch he marked as setup.
@@ -231,6 +252,7 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 
 ## Decisions
 
+- 2026-12-16 First real show (15 Dec, both phones) read, 0.12.0 made from it. Names: holding the name by the clothing number was tried first and named the host 11 times out of 22, so a fixed memory of the set's clothes replaced it. Loudness was tested as a sign of a better crowd photo and says nothing (rank correlation 0.03 over 232 laughs; the classifier's peak 0.06), so laughs are not thinned by it. Battery is not driven by the number of photos (874 cost the crowd phone 50%, 2,338 the stage phone 35%), so nothing caps bursts in a loud room. Clothes cannot tell an audience member from the act during a set (likeness 0.6 to 0.85 to the act's own photos), so a wrong subject can still be kept.
 - 2026-12-12 Stage Timer link (Harry: "We need a good approach to connect the IYF Cam app to the comedy timer - perhaps it could also use the QR code? Or perhaps you have a better idea? In general (especially for testing purposes) being connected to the timer is a better source of truth than the calendar"): the tablet is found by Bonjour with no setup, since reading needs no key; the QR code and a typed address are the way round a WiFi that hides devices (ROBIN's did in November). Names also come from the timer's log after the show, so a dropped link costs nothing. The timer's name wins over the calendar's. Off by default so the local network prompt comes when he switches it on. No second look by another agent: read only link, no publish.
 - 2026-12-11 Harry chose: native app, fixed by the stage on battery, Photos album.
 - 2026-12-11 (round 6) Two events close together: running beats upcoming beats finished. Harry asked for slack "if there are no other shows around the same time"; this order is my reading of it.
@@ -257,6 +279,8 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 - 11 Dec, countdown: Harry asked for a wait after Start (default 10 s, 0 to 60) and then the same after Pause, with the settings learned again because the phone may have been moved. One setting serves both. Stop during a Resume count goes back to paused, not to the end of the show, so one meaning holds: Stop calls the count off. After a pause the level keeps its line as the starting point and learns for two minutes again; a full reset to the default line would throw away what the first half taught. No camera picture during the count: the phone is being carried.
 - 11 Dec, look and feel (Harry: review the UI, improve it, nothing too major; the count pushes the buttons down; the gallery must be friendly; put the design system in the repo). Kept: three buttons, what each screen does, system form for settings. System font in heavy condensed capitals stands in for the website's Anton, so no font file is downloaded or bundled. No haptics, because a buzz would read as a move. Sharing a few chosen photos does not mark the show as shared. Deleting one photo in the pager stays without a question (as before); deleting several asks. Screens are checked by a tour that draws made-up crowds, so no audience photo enters the repo. No simulator: none is installed and the download is large.
 - 11 Dec, motion (Harry asked whether motion and compass could help; he said go on motion, no compass). The compass is left out: magnets in speakers and metal stands, and the gyroscope already gives the turn. A turn is measured across one movement (facing just before the first rough reading against facing once it stands), so gyroscope drift over a long show cannot fake a move. All lines are guesses until a show's log is read: rough 0.25 rad/s or 0.12 g (blur of about a dozen pixels at 1/60 s), quiet 0.06 and 0.04, calm 2 s, new place at 3 degrees or a carry of 5 s with a 0.5 rad/s swing. Thumping without turning never makes a new place. A moved phone keeps its audio level (the level follows the room by itself); a pause still learns it again. If the sensors fall silent while the phone counts as moving, photos start again after 3 s. Straightening is tied to the look's crop switch and to tilts of 0.3 to 8 degrees; no own switch, because a new field in `Look` would break saved shows. No second look by Max: nothing public beyond docs and no new delete.
+- 16 Dec 2026: public galleries on Google Drive (Harry: one folder per show, open to anyone with the link, the link in the app). An API key cannot write to a Drive, so it is OAuth with an iOS client of his Workspace, audience Internal. No Google SDK: the app keeps to Apple's frameworks. The folder is opened, not each photo; files follow their folder. Deleting on the phone moves the file to Drive's trash at the next Update; deleting in Drive wins over the phone.
+- 16 Dec 2026: the bundle id becomes `ch.inyourfacecomedy.comedycam` (Harry), before the Google Drive sign-in is tied to it. To iOS this is a new app: permissions are asked again, and the old app stays on the phones until Harry deletes it. The settings were copied over by cable.
 - 12 Dec 2026: the app becomes Comedy Cam with two modes (Harry). The bundle id stays `ch.inyourfacecomedy.crowdcamera` so the app on the phone keeps its shows and settings, and free signing does not spend a new app id. The repo and folder keep the old name until Harry says otherwise: a repo rename moves the public page's address. Older entries below now say Comedy Cam, CamCore and camlab where they said Crowd Camera, CrowdCore and crowdlab on the day.
 - 12 Dec 2026: the seam between show and mode is one protocol with three questions (frame, judge, choose). The laugh trigger stays shared because the plan has comedian mode shoot on laughs too. Nothing more is abstracted until Harry's ideas for comedian mode are in. No mode picker is shown while only one mode is built.
 - 12 Dec 2026: the home screen label is "IYF Cam" (Harry's choice from four). "Comedy Cam" showed as "ComedyC…" on his zoomed display. The name inside the app, in photo keywords and in the Photos folder stays Comedy Cam.
@@ -272,7 +296,12 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 - 12 Dec 2026 (0.9.2): cues are gated on one look's clothes, not on the two second average, because the average lags a hand-over by the very seconds in which the misfires happened.
 - 12 Dec 2026 (0.9.1): after a zoom move the clothes are learned again, not compared. The second home test showed the same hoodie matching 54% between 1x and 1.7x.
 
+- 17 Dec 2026 (0.14.0): after a lost tablet the app starts rather than waits (3 minutes, only while the camera is off). Too many photos are weeded; a missed half is gone.
+- 17 Dec 2026 (0.14.0): Stop by hand ends Auto until the mode is entered again, so nothing starts in a pocket.
+
 ## Verification
+
+- 17 Dec 2026, 0.14.0: `crowd turn` before the fix 90 then 0 on both phones, after it 0 and 0. `crowd auto`: start 1 s after the set, pause 61 s after the break, resume 1 s after the set, stop 2 minutes after the end card. `room`: 6 photos in 0.9 to 2.5 s. 196 tests pass.
 
 - C1: swift script, 303 labels incl. laughter, giggling, belly_laugh, applause, cheering.
 - C2: `camlab listen` on the 41 min set: 79 laughs; 13:17, 13:24, 13:36, 13:44, 13:54, 14:00, 14:06 and 16:57, 17:07, 17:19 match timing.md; test `findsTheHeckleLaughsInTheRealRecording`.
@@ -333,6 +362,10 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 - 12 Dec, 0.9.2: SDK header `AVCapturePhotoOutput.h` lines 114 and 545 read (24 MP only via deferred delivery); `scripts/test.sh` 135 tests in 25 suites pass.
 - 12 Dec 14:31, fourth home test (24 s, 0.9.2, one person), pulled and read: zoom 2x; one `face` burst, right two frames kept, third marked shut; `took_ms` 550, 1403, 2219 at 12 MP; acts 1 also while walking up; the body at the left edge for the last 5 s and no step out; close cut 733 px wide.
 - 12 Dec, 0.9.3: self-test on the phone times photos: balanced 791 747 781 and 527 421 398 ms, quick 99 89 92 and 103 99 100 ms (comedian); the same in crowd mode. 135 tests pass.
+
+- 16 Dec 2026, 0.13.0: `scripts/selftest.sh drive send` on both phones: 14 made-up photos sent in 18 and 17 s; the link answered 200 at drive.google.com without a sign-in and named the show; after one change and one delete the folder held 13 files for 13 photos; after closing, the link led to the Google sign-in; test galleries put in the trash (C177, C178).
+
+- 16 Dec 2026, 0.13.1: tour pictures of the welcome screen, Galleries and settings read; the show of 15 Dec sent from both phones (150 photos in 173 s, 110 in 115 s), both links opened without a sign-in and seen in Chrome.
 
 ## Remaining Work
 

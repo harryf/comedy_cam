@@ -12,4 +12,4 @@ if [ -z "$DEVICE" ]; then
   exit 1
 fi
 xcrun devicectl device process launch --console --terminate-existing --device "$DEVICE" \
-  ch.inyourfacecomedy.crowdcamera -- -selftest "$@"
+  ch.inyourfacecomedy.comedycam -- -selftest "$@"

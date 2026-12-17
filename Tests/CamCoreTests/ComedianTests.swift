@@ -390,7 +390,7 @@ import Testing
         #expect(abs(pixels.width / pixels.height - 0.8) < 0.001)
         #expect(cut.contains(CGPoint(x: 0.45, y: 0.25)))
         #expect(cut.minX >= 0 && cut.maxX <= 1 && cut.minY >= 0 && cut.maxY <= 1)
-        #expect(abs(pixels.height - 0.06 * 3.6 * 4032) < 1)
+        #expect(abs(pixels.height - 0.06 * 4.1 * 4032) < 1)
     }
 
     @Test func aWideCutHoldsTheWholeBodyAndStaysInThePhoto() throws {

@@ -48,6 +48,14 @@ enum Tour {
                 show.photos.append(photo)
                 try? picture(n + plan.laughs, of: plan.photos + 9).write(to: home.appendingPathComponent("photos/\(id).heic"))
             }
+            if plan.shared, !plan.saved {
+                // A gallery with one photo still to send.
+                var copy = DriveCopy(folder: "demo", link: "https://drive.google.com/drive/folders/demo", open: true)
+                for photo in show.photos.dropLast() {
+                    copy.sent[photo.id] = .init(file: photo.id, mark: DriveCopy.mark(photo, in: show))
+                }
+                show.drive = copy
+            }
             try? encoder.encode(show).write(to: home.appendingPathComponent("show.json"))
         }
         return root
@@ -92,7 +100,7 @@ enum Tour {
 
 /// Shows one screen after the other and takes a picture of each.
 struct TourView: View {
-    enum Screen { case welcome, show, settings, shows, review, photo }
+    enum Screen { case welcome, show, settings, shows, review, gallery, photo }
     @EnvironmentObject private var show: Show
     @EnvironmentObject private var store: ShowStore
     @State private var stage = Screen.welcome
@@ -105,6 +113,7 @@ struct TourView: View {
             case .settings: SettingsView()
             case .shows: ShowsView()
             case .review: NavigationStack { ReviewView(showID: store.shows.first?.id ?? "") }
+            case .gallery: NavigationStack { ReviewView(showID: store.shows.dropFirst().first?.id ?? "") }
             case .photo:
                 NavigationStack {
                     PhotoPager(showID: store.shows.first?.id ?? "", start: store.shows.first?.photos.first?.id ?? "", byScore: true)
@@ -122,6 +131,18 @@ struct TourView: View {
         stage = .show
         await pause(2.5)
         Tour.shoot("01-idle")
+        show.aiming = true
+        await pause()
+        Tour.shoot("01b-idle-with-picture")
+        let usualAuto = show.autopilot
+        show.timer.pretend("start"); show.chosen = true; show.autopilot = true
+        await pause()
+        Tour.shoot("01c-auto-waiting")
+        show.phase = .paused; show.showTitle = "Comedy Brew"; show.kept = 31; show.battery = 0.7
+        await pause()
+        Tour.shoot("01d-auto-break")
+        show.phase = .idle; show.showTitle = ""; show.autopilot = usualAuto; show.aiming = false
+        await pause()
         show.word = "Stopped. 14 photos."
         await pause()
         Tour.shoot("02-idle-after-show")
@@ -188,7 +209,7 @@ struct TourView: View {
         Turning.allow(.landscape)
         await pause(2)
 
-        for (name, next) in [("settings", Screen.settings), ("shows", .shows), ("review", .review), ("photo", .photo)] {
+        for (name, next) in [("settings", Screen.settings), ("shows", .shows), ("review", .review), ("gallery", .gallery), ("photo", .photo)] {
             stage = next
             Turning.allow(.landscape)
             await pause(2.5)

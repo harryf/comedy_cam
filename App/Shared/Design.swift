@@ -67,23 +67,34 @@ struct BigButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: height * 0.3, weight: .bold))
-                Text(title).font(Brand.poster(height * 0.4)).textCase(.uppercase).kerning(0.6)
-            }
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(text)
-            .background(fill, in: RoundedRectangle(cornerRadius: Brand.buttonRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Brand.buttonRadius, style: .continuous)
-                    .strokeBorder(Brand.faint, lineWidth: on && kind != .quiet ? 0 : 1)
-            }
+        Button(action: action) { BigLabel(title: title, icon: icon, kind: kind, on: on, height: height) }
+            .buttonStyle(Press())
+            .disabled(!on)
+    }
+}
+
+/// The face of a `BigButton`, also for a system button such as `ShareLink`.
+struct BigLabel: View {
+    let title: String
+    let icon: String
+    var kind = BigButton.Kind.primary
+    var on = true
+    var height: CGFloat = 56
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: height * 0.3, weight: .bold))
+            Text(title).font(Brand.poster(height * 0.4)).textCase(.uppercase).kerning(0.6)
         }
-        .buttonStyle(Press())
-        .disabled(!on)
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: height)
+        .foregroundStyle(text)
+        .background(fill, in: RoundedRectangle(cornerRadius: Brand.buttonRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Brand.buttonRadius, style: .continuous)
+                .strokeBorder(Brand.faint, lineWidth: on && kind != .quiet ? 0 : 1)
+        }
     }
 
     private var fill: Color {
@@ -148,7 +159,7 @@ struct Chip: View {
             Text(text).foregroundStyle(tone.color)
         }
         .font(.subheadline.weight(.semibold).monospacedDigit())
-        .lineLimit(1)
+        .lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(Brand.glass, in: Capsule())
         .overlay { Capsule().strokeBorder(Brand.faint, lineWidth: 1) }
@@ -229,17 +240,14 @@ extension ShowRecord {
     }
 }
 
-/// One of the ways the camera can face, on the screen before a show.
-struct ModeDoor: View {
-    let mode: Mode
+/// A wide card on the welcome screen that leads somewhere.
+struct Door: View {
+    let icon: String
+    let title: String
+    let promise: String
+    let note: String
+    let noteIcon: String
     let action: () -> Void
-
-    private var icon: String {
-        switch mode {
-        case .crowd: return "person.3.fill"
-        case .comedian: return "music.mic"
-        }
-    }
 
     var body: some View {
         Button(action: action) {
@@ -247,11 +255,11 @@ struct ModeDoor: View {
                 Image(systemName: icon).font(.title2.weight(.bold)).foregroundStyle(Brand.yellow)
                     .frame(width: Brand.touch)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(mode.title).font(Brand.poster(28)).textCase(.uppercase).kerning(0.6)
+                    Text(title).font(Brand.poster(28)).textCase(.uppercase).kerning(0.6)
                         .foregroundStyle(Brand.cream).lineLimit(1)
-                    Text(mode.promise).font(.subheadline).foregroundStyle(Brand.cream)
+                    Text(promise).font(.subheadline).foregroundStyle(Brand.cream)
                         .lineLimit(2).minimumScaleFactor(0.8)
-                    Label(mode.place, systemImage: mode.upright ? "iphone" : "iphone.landscape")
+                    Label(note, systemImage: noteIcon)
                         .font(.footnote).foregroundStyle(Brand.muted).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 0)
@@ -266,6 +274,24 @@ struct ModeDoor: View {
             }
         }
         .buttonStyle(Press())
-        .accessibilityLabel("\(mode.title) mode. \(mode.place)")
+        .accessibilityLabel("\(title). \(note)")
+    }
+}
+
+/// The door into a mode: what it does and how the phone stands.
+struct ModeDoor: View {
+    let mode: Mode
+    let action: () -> Void
+
+    private var icon: String {
+        switch mode {
+        case .crowd: return "person.3.fill"
+        case .comedian: return "music.mic"
+        }
+    }
+
+    var body: some View {
+        Door(icon: icon, title: mode.title, promise: mode.promise, note: mode.place,
+             noteIcon: mode.upright ? "iphone" : "iphone.landscape", action: action)
     }
 }

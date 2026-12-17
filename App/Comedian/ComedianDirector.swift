@@ -13,7 +13,7 @@ final class ComedianDirector: Director {
     let mode = Mode.comedian
     /// Hands move fast in an act-out.
     let shutter: Int32 = 120
-    var zoom = 1.0 { didSet { aim.set(stage, zoom); boxes = []; zoomed = now; acts.rebase() } }
+    var zoom = 1.0 { didSet { aim.set(stage, zoom); zoomed = now; acts.rebase() } }
     /// 12 megapixels. The camera offers 24, but only through deferred
     /// delivery, where the Photos library finishes the photo later: no use
     /// to a show that scores and keeps its photos itself.
@@ -24,16 +24,32 @@ final class ComedianDirector: Director {
     private(set) var ready = false
     /// With a name from the timer, the performer is whoever the timer
     /// says, and clothing only gates the cues.
-    var onStage: Act? {
+    private(set) var onStage: Act? {
         didSet {
             guard onStage?.key != oldValue?.key else { return }
             neutral.forget()
             actSince = now
-            if onStage != nil { lastShot = min(lastShot, now - wait + Roster.first) }
+            if somebody { lastShot = min(lastShot, now - wait + Roster.first) }
         }
     }
-    /// Is anybody known to be the act right now?
-    private var somebody: Bool { onStage != nil || acts.current != nil }
+    /// The name stays after the set while the same person stands there.
+    private var encore = Encore()
+    private var told: (on: Act?, off: Onstage.Off?, at: Double) = (nil, nil, 0)
+
+    func heard(on: Act?, off: Onstage.Off?) {
+        told = (on, off, now)
+        settle()
+    }
+
+    private func settle(_ wear: Wear? = nil) {
+        var off = told.off
+        off?.ago += now - told.at
+        onStage = encore.who(on: told.on, off: off, wear: wear, time: now)
+    }
+
+    /// Is anybody known to be the act right now? Between two sets nobody
+    /// is: whoever walks about then is owed no pictures.
+    private var somebody: Bool { onStage.map { !$0.isBetween } ?? (acts.current != nil) }
 
     private var acts = Acts()
     /// Numbers go to acts with their first kept photo.
@@ -51,10 +67,8 @@ final class ComedianDirector: Director {
     private let began = Date()
     private var lastSeen = -100.0
     private var lastShot = 0.0
-    private var lastFit = 0.0
     private var pointed: (at: CGPoint, time: Double)?
-    /// The body since the last zoom, newest last.
-    private var boxes: [CGRect] = []
+    private var framing = StageZoom()
 
     /// A cut under this score is not kept. Low on purpose: it only stops
     /// pictures without a face, the allowance does the choosing.
@@ -66,11 +80,14 @@ final class ComedianDirector: Director {
          "acts_window": acts.window, "acts_patience": acts.patience, "acts_glance": acts.glance, "acts_pause": acts.pause,
          "least_each": Roster.least, "eager_every": Roster.eager, "eager_for": Roster.eagerFor, "first_after": Roster.first, "face_on": faceCue.on, "face_off": faceCue.off,
          "face_rest": faceCue.rest, "face_memory": neutral.memory, "face_fewest": neutral.fewest, "photo_width": Int(photoWidth), "quick_bursts": quickBursts, "zoom_side": StageFraming.side,
-         "zoom_over": StageFraming.over,
+         "zoom_over": StageFraming.over, "zoom_memory": StageZoom.memory, "zoom_rest": StageZoom.rest, "zoom_gain": StageZoom.gain,
+         "close_visit": StageZoom.visit, "close_every": StageZoom.every, "close_lens": lenses.long ?? 0,
+         "encore": Encore.longest, "encore_same": Encore.same, "encore_pause": Encore.pause,
          "looks_per_second": 3, "zoom_pause": 1.5, "stage_x": stage.x, "stage_y": stage.y,
          "stage_marked": stage.marked]
     }
 
+    private let lenses = Camera.lenses()
     private var each: Int { max(1, UserDefaults.standard.object(forKey: "keepEach") as? Int ?? 4) }
     private var steadyEvery: Double { Double(UserDefaults.standard.object(forKey: "steadyEvery") as? Int ?? 20) }
     /// The show's photos as last heard of, to know who is short of pictures.
@@ -99,7 +116,7 @@ final class ComedianDirector: Director {
         gesture = GestureCue()
         faceCue = FaceCue()
         neutral.forget()
-        boxes = []
+        framing.forget()
     }
 
     func watch(with camera: Camera, tell: @escaping @MainActor (Sight) -> Void) {
@@ -128,7 +145,8 @@ final class ComedianDirector: Director {
         var lively = 0.0
         // Somebody who more than fills the picture is walking up to the
         // phone: not the act, and no reason for a photo.
-        let near = glimpse.body.map(Stage.tooNear) ?? false
+        // Through the long lens everybody fills the picture.
+        let near = !framing.visiting && (glimpse.body.map(Stage.tooNear) ?? false)
         // Does the body in this look wear what the act wears? At a
         // hand-over or when somebody walks in it does not, at once, and
         // then neither the face nor the pose is the act's.
@@ -156,14 +174,13 @@ final class ComedianDirector: Director {
                 if let rest = neutral.rest { lively = mien.lively(against: rest) }
                 neutral.feed(mien)
             }
-            boxes.append(body)
-            if boxes.count > 12 { boxes.removeFirst(boxes.count - 12) }
             follow(body, time: time)
             sight.box = body
         } else {
             acts.feed(time: time, wear: nil)
         }
         ready = time - lastSeen < 1.5
+        settle(near ? nil : glimpse.wear)
         // Both are fed on every look, so neither misses its own rest.
         let acted = theirs && gesture.feed(time: time, energy: glimpse.energy)
         let pulled = theirs && faceCue.feed(time: time, lively: lively)
@@ -176,24 +193,14 @@ final class ComedianDirector: Director {
             sight.cue = .steady
         }
         if sight.cue != nil { lastShot = time }
-        // The body should fill the picture: say so when it is far off.
-        // Out within a second when the body nears an edge, in only for a
-        // clear gain and after a longer look.
-        let most = Camera.zoomStops().last ?? 1
-        if boxes.count >= 3, time - lastFit >= 1,
-           case let out = StageFraming.zoom(now: zoom, boxes: Array(boxes.suffix(3)), most: most), out < zoom * 0.95 {
-            sight.fit = out
-            lastFit = time
-        } else if boxes.count >= 6, time - lastFit >= 3 {
-            let fit = StageFraming.zoom(now: zoom, boxes: boxes, most: Camera.zoomStops().last ?? 1)
-            if fit < zoom * 0.95 || fit > zoom * 1.25 {
-                sight.fit = fit
-                lastFit = time
-            }
-        }
+        // The body should fill the picture: say so when it is far off. A
+        // close-up on the long lens comes once the wide pictures are safe.
+        let closeUp = somebody && !acts.inDoubt && !Roster.short(have, who: who, cut: .wide)
+        sight.fit = framing.feed(time: time, box: near ? nil : glimpse.body, zoom: zoom, most: lenses.reach,
+                                 lens: closeUp ? lenses.long : nil)
         sight.word = ready ? (onStage?.name ?? who.map { "Comedian \($0)" } ?? "On stage") : "Stage empty"
         sight.study = ["energy": (glimpse.energy * 100).rounded() / 100, "face": (lively * 100).rounded() / 100,
-                       "near": near ? 1 : 0, "own": ((own ?? -1) * 100).rounded() / 100, "held": held ? 1 : 0, "fresh": acts.fresh ? 1 : 0, "like": (acts.likeness * 100).rounded() / 100,
+                       "near": near ? 1 : 0, "own": ((own ?? -1) * 100).rounded() / 100, "held": held ? 1 : 0, "fresh": acts.fresh ? 1 : 0, "visit": framing.visiting ? 1 : 0, "like": (acts.likeness * 100).rounded() / 100,
                        "act": Double(acts.current ?? 0), "acts": Double(acts.count)]
         tell(sight)
     }
@@ -215,7 +222,7 @@ final class ComedianDirector: Director {
     /// start only waits a moment for a first look.
     func frame(with camera: Camera) async -> (zoom: Double, faces: Int) {
         try? await Task.sleep(for: .seconds(3))
-        return (zoom, boxes.isEmpty ? 0 : 1)
+        return (zoom, ready ? 1 : 0)
     }
 
     func judge(_ photo: Data) async -> Keeper {

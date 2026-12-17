@@ -6,3 +6,4 @@ xcuserdata/
 .DS_Store
 lab-out/
 Local.xcconfig
+client_*.plist

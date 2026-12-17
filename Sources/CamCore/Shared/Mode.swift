@@ -36,7 +36,7 @@ public enum Mode: String, Codable, CaseIterable, Sendable {
     public var hint: String {
         switch self {
         case .crowd: return "Phone on its side by the stage, facing the crowd. Then Start."
-        case .comedian: return "Phone upright at the back of the room, facing the stage. Aim, tap the stage, then Start."
+        case .comedian: return "Phone upright at the back of the room, facing the stage. Tap the stage in the picture, then Start."
         }
     }
 

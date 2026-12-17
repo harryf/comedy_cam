@@ -12,8 +12,8 @@ if [ -z "$DEVICE" ]; then
   exit 1
 fi
 xcrun devicectl device process launch --console --terminate-existing --device "$DEVICE" \
-  ch.inyourfacecomedy.crowdcamera -- -tour | grep '^tour:' || true
+  ch.inyourfacecomedy.comedycam -- -tour | grep '^tour:' || true
 mkdir -p "$OUT"
 xcrun devicectl device copy from --device "$DEVICE" --domain-type appDataContainer \
-  --domain-identifier ch.inyourfacecomedy.crowdcamera --source Library/Caches/tour --destination "$OUT" >/dev/null
+  --domain-identifier ch.inyourfacecomedy.comedycam --source Library/Caches/tour --destination "$OUT" >/dev/null
 find "$OUT" -name '*.png' | sort

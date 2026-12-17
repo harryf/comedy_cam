@@ -73,24 +73,26 @@ The show screen uses fixed sizes because it has to fit one small sideways screen
 | `CountRing` | The count before a show | Sizes itself to the room it gets |
 | `EmptyState` | A screen with nothing on it yet | Icon, heading, one sentence |
 | `.card()` | A panel that groups what belongs together | |
+| `Door` | Galleries, on the welcome screen; `ModeDoor` is built on it | The same card for any place to go |
 | `ModeDoor` | Crowd or Comedian, on the welcome screen | A wide card: icon, name, one line of promise, how the phone stands. A tap goes in |
 | `SightMarks` | Over the live picture in comedian mode: a yellow frame round the person followed, a scope where the stage was marked | Never takes a tap |
+| `Toggle` Auto | On the show screen while idle or paused, only with the Stage Timer in use | Yellow when on, in a `glass` capsule 44 high |
 | `Press` | Buttons give a little when pressed | No haptics |
 
 ## The welcome screen
 
-What the app shows each time it is opened. Upright only: logo, name, one question and a `ModeDoor` per mode. The answer sets the mode and turns the screen the way that mode is shot. The back arrow on an idle show screen leads here again.
+What the app shows each time it is opened. Upright only: logo, name, one question and a `ModeDoor` per mode, then a `Door` to the galleries; the gear top right opens the settings. The answer sets the mode and turns the screen the way that mode is shot. The back arrow on an idle show screen leads here again.
 
 ![Welcome](docs/design/00-welcome.png)
 
 ## The show screen
 
-Sideways only in crowd mode, upright only in comedian mode; the same bands stack the same way. Three fixed bands and a middle that takes what is left.
+Before a show the screen shows what the camera sees, in both modes. Sideways (crowd mode) the whole picture stands on the left and the controls in one column beside it, so nothing covers the picture: icons, facts, status, the count, zoom and Auto, meter, then Start over Pause and Stop. Upright (comedian mode) the picture fills the middle and the bands stand above and below it, as in this table.
 
 | Band | Height | Holds |
 |---|---|---|
-| Top | 44 | Left: laughs, photos, battery, heat (upright the laugh count gives way); while aiming, the zoom; idle, a back arrow to the welcome screen. Right: photo by hand, stop aiming, shows, settings |
-| Middle | the rest | Idle: logo and the mode's name, with "Aim at the stage" under them in comedian mode. Count: the ring. Aiming and show: the bare picture |
+| Top | 44 | Left: laughs, photos, battery, heat (upright the laugh count gives way); idle, a back arrow to the welcome screen and the zoom. Right: photo by hand, shows, settings |
+| Middle | the rest | Idle: the Auto switch and the live picture; logo and the mode's name with "Show the picture" once it has gone off after 3 minutes. Count: the ring. Aiming and show: the bare picture |
 | Status | 34 or more | Status pill left, the show's name right. Idle: a hint, or how the last show ended |
 | Meter | 14 | Room level against the red line. Kept in place and hidden when not listening |
 | Buttons | 56 | Start, Pause or Resume, Stop. Always three, always in the same place |
@@ -114,7 +116,7 @@ Idle, the hint under the name may run to three lines.
 Either way up. Upright it is one column; on its side the show is on the left and its photos on the right.
 
 - **Shows.** One card per show: best photo, name in poster type, when and where, counts, and one line that says where the photos are: "Only on this phone" (amber), "Shared" (green), "In Photos" (green), "Recording now" (red). Swipe or long press to delete.
-- **One show.** Name, then Share all (yellow) and To Photos (quiet). Look and venue are one line each until opened. Then the photos, best first, each with how many people laugh in it. Select turns the grid into a picker with Share and Delete at the bottom.
+- **One show.** Name, then Share all (yellow) and To Photos (quiet), then Google Drive (quiet), which turns into a panel with the gallery's link: Send link, Copy, and Update when the phone has changes. Look and venue are one line each until opened. Then the photos, best first, each with how many people laugh in it. Select turns the grid into a picker with Share and Delete at the bottom.
 - **One photo.** Swipe sideways through the show. Under it one line of facts and three controls: share, look, delete.
 
 ![Shows](docs/design/3shows-tall.png)

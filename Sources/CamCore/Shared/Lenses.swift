@@ -10,6 +10,9 @@ public struct Lenses: Sendable, Equatable {
     public var base: Double
     /// Zooms that are sharp, as the Camera app would print them, rising.
     public var stops: [Double]
+    /// Where the long lens takes over, as the Camera app would print it.
+    /// Nil on a phone without one.
+    public var long: Double?
 
     /// `switches`: the camera's zoom numbers at which the next lens takes
     /// over. `crops`: its zoom numbers at which a sensor crop is still
@@ -24,6 +27,7 @@ public struct Lenses: Sendable, Equatable {
             if seen.last.map({ stop - $0 > 0.05 }) ?? true { seen.append(stop) }
         }
         stops = seen
+        long = switches.last.map { ($0 / one * 10).rounded() / 10 }.flatMap { $0 >= 2 ? $0 : nil }
     }
 
     /// A phone with one plain lens.

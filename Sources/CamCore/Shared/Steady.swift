@@ -61,6 +61,12 @@ public struct Steady: Sendable {
     public var quiet = Limits(turn: 0.06, push: 0.04)
     /// Seconds without a rough reading before the phone counts as standing.
     public var calm = 2.0
+    /// The same after a mere knock: rough for no longer than `knock`
+    /// seconds, and the phone still points where it did. A full room bumps
+    /// tables and stamps, most of all when it laughs.
+    public var calmAfterKnock = 0.6
+    public var knock = 0.3
+    public var nudged = 0.5
     /// Turned this many degrees or more: a new place. Seats break at two
     /// to three degrees of turn at full zoom.
     public var turned = 3.0
@@ -129,10 +135,11 @@ public struct Steady: Sendable {
             roughAt = s.time
             return nil
         }
-        guard s.time - roughAt >= calm else { return nil }
-        moving = false
         let degrees = from.degrees(to: s.facing)
         let seconds = roughAt - began
+        let short = seconds <= knock && degrees < nudged
+        guard s.time - roughAt >= (short ? calmAfterKnock : calm) else { return nil }
+        moving = false
         recent = [(s.time, s.facing)]
         tilt = level
         return .settled(newPlace: degrees >= turned || (seconds >= carried && swung >= swing),
