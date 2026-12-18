@@ -620,7 +620,9 @@ struct CameraPreview: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PreviewView, context: Context) {
-        view.layer.connection?.isEnabled = live
+        // Not here: a change to the connection waits for the session, and a
+        // session that is just stopping kept the screen waiting 9 seconds.
+        camera.showPreview(live)
         view.follow(camera.session)
     }
 

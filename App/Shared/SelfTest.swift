@@ -287,7 +287,7 @@ enum SelfTest {
         await show.stop()
         say("stop returned after \(Int(Date().timeIntervalSince(before) * 1000)) ms, phase \(show.phase)")
         try? await Task.sleep(for: .seconds(2))
-        say("2 s after stop: longest stall \(dog.take()) ms")
+        say("2 s after stop: longest stall \(dog.take()) ms, camera stopped in \(show.camera.stopTook.map { "\(Int($0 * 1000)) ms" } ?? "not yet")")
         try? await Task.sleep(for: .seconds(12))
         say("14 s after stop: longest stall \(dog.take()) ms, phase \(show.phase)")
         show.mode = usual

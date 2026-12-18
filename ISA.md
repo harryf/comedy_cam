@@ -1,6 +1,6 @@
 ---
 phase: climbing
-progress: 110/198
+progress: 111/198
 task: iPhone app photographing comedy shows: the laughing audience (built), the comedian (next)
 slug: crowd-camera
 project: crowd-camera
@@ -74,7 +74,7 @@ Round 11 (18 Dec, after the Comedy Brew of 17 Dec in the small room at ROBIN's),
 - [x] C195: An arm or a body reaching into the picture is found and people moving in their seats are not. Probe: `BlockageTests`; `camlab blocked` on the show of 17 Dec, 19 of 150 marked (20 after the lighting fix), the 32 highest read on a contact sheet.
 - [ ] C196: At a show fewer kept crowd photos have something in the way. Probe: the pulled show, `blocked` in the burst lines, a contact sheet of the cuts.
 - [x] C197: One face alone needs 0.4, and every act keeps 12 crowd photos before a louder set may push them out. Probe: `BlockageTests.oneFaceAloneHasToBeAGoodOne`, `EachActTests`, `camlab acts` on the show of 17 Dec.
-- [ ] C198: Stop does not freeze the screen. Found 18 Dec with `selftest.sh comedian` on the 15 Pro Max (later also on the 18 Pro): the screen's thread stalls for 9 s right after Stop in 4 of 5 runs of 0.14.0 and 5 of 7 of 0.15.0 (tablet not on the network). Cause not found. Probe: the same self-test, ten runs, no stall over 0.5 s.
+- [x] C198: Stop does not freeze the screen. Cause found 18 Dec by a stack of the stalled thread: `CameraPreview.updateUIView` set `connection.isEnabled` on the main thread while the session was stopping. Fixed in 0.15.1 (`Camera.showPreview`, on the session queue): 12 of 12 comedian runs on both phones without a stall, camera stopped in about 0.2 s. Before: Found 18 Dec with `selftest.sh comedian` on the 15 Pro Max (later also on the 18 Pro): the screen's thread stalls for 9 s right after Stop in 4 of 5 runs of 0.14.0 and 5 of 7 of 0.15.0 (tablet not on the network). Cause not found. Probe: the same self-test, ten runs, no stall over 0.5 s.
 - [x] A8: Anti: a lost tablet never keeps the stage phone from taking photos. Probe: `NoShowTests`, screen nil holds nothing.
 
 - [x] C1: Apple's sound classifier offers laughter, applause and cheering classes on this OS.

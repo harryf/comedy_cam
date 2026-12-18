@@ -125,9 +125,9 @@ Version 0.15.0 follows the Comedy Brew of 17 Dec (small room at ROBIN's, 15 Pro 
 - When judging crowd photos by eye, cut them by `frame` in show.json first. The files are the whole photo; the gallery shows the cut. On 18 Dec the uncut files made it look as if the front row led every picture; 117 of 150 cuts were of the rows behind.
 
 - A second look (Max) on the diff found the hold without a way out, the lost stop, last night's end card and the dimmed lights reading as an arm. All fixed before the commit, with tests.
-- Open fault: the screen freezes 9 s right after Stop in most self-test runs on the 15 Pro Max, in 0.14.0 too (`ISA.md` C198).
+- 0.15.1: the screen froze 9 s right after Stop in most self-test runs, in 0.14.0 too. `CameraPreview.updateUIView` set the preview connection's `isEnabled` on the main thread while the session was stopping; that call waits for the session. Now `Camera.showPreview` does it on the session queue. Rule: nothing on the main thread may set a property of the capture session, its connections or its preview layer's connection. To see what a stalled main thread is doing: send it a signal from the watchdog thread and print `backtrace` (done by hand in SelfTest, not kept).
 
-Open: `ISA.md` C189, C191, C194, C196, C198.
+Open: `ISA.md` C189, C191, C194, C196.
 
 ## State on 17 December 2026
 

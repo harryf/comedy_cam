@@ -217,7 +217,7 @@
 <p>The show screen has three buttons and they do the same in both modes. Everything else is behind the gear.</p>
 <p>A tap on Start first waits for the phone to be put in its place, for when the button cannot be reached there: the show begins once the phone has stood still for 3 seconds (see <a href="#motion">Standing still, and moved</a>), or when the count runs out (10 seconds unless changed under the gear, 0 to 60). Camera, microphone and the show's folder wait until then, and Stop during the count calls the start off. Resume after a pause counts down the same way, and the app then treats the phone as moved: the automatic level starts a new two minute learning from the line it had (<code>AutoLevel(start:)</code>), the music gate starts fresh, and seats get new numbers.</p>
 <p>When the count ends the screen says "Starting" for the second or so that camera and microphone need, and the buttons wait. After aiming in comedian mode the live picture stays on under the count. Then the mode finds its subject (<a href="#framing">the crowd</a> or <a href="#comedian">the performer</a>), and then the show runs. The screen dims to 2% and goes black after 30 seconds; a tap wakes it. A status line says what the app is doing: "Listening", "Music, waiting", "Moved, waiting", and in comedian mode "Stage empty" or which comedian it sees.</p>
-<p>Stop answers at once: nothing on the screen's thread waits for the camera or the microphone. On the phone a self-test measures it at about 10 ms. A second Start inside the same calendar event carries on in the same show (see <a href="#name">Naming the show</a>).</p>
+<p>Stop answers at once: nothing on the screen's thread waits for the camera or the microphone. On the phone a self-test measures it at about 10 ms. Until 0.15.1 the screen could then freeze for 9 seconds: the preview was switched off on the screen's thread while the camera was stopping, and that call waits for the camera. The switch now goes through the camera's own queue (<code>Camera.showPreview</code>). A second Start inside the same calendar event carries on in the same show (see <a href="#name">Naming the show</a>).</p>
 <h3>What to adjust</h3>
 <ul>
   <li>The count (10 s) is a setting under the gear, 0 to 60. <code>Countdown.settle</code> (3 s) is how long the phone must stand still.</li>
@@ -758,7 +758,7 @@ scripts/test.sh                                      # 122 tests</code></pre>
 </main>
 
 <footer>
-  <p>Comedy Cam 0.15.0, December 2026. Source: <a href="https://github.com/harryf/comedy_cam">github.com/harryf/comedy_cam</a>. How it looks: <a href="https://github.com/harryf/comedy_cam/blob/main/DESIGN.md">DESIGN.md</a>. Audience members are told when they buy tickets that photos may be taken, and photos are deleted on request.</p>
+  <p>Comedy Cam 0.15.1, December 2026. Source: <a href="https://github.com/harryf/comedy_cam">github.com/harryf/comedy_cam</a>. How it looks: <a href="https://github.com/harryf/comedy_cam/blob/main/DESIGN.md">DESIGN.md</a>. Audience members are told when they buy tickets that photos may be taken, and photos are deleted on request.</p>
 </footer>
 
 </body>

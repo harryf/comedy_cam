@@ -98,9 +98,14 @@ final class Camera: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSampl
         }
     }
 
+    /// How long the last stop of the session took, in seconds.
+    private(set) var stopTook: Double?
+
     func stop() {
         queue.async {
+            let from = Date()
             if self.session.isRunning { self.session.stopRunning() }
+            self.stopTook = Date().timeIntervalSince(from)
         }
         // A shot the camera never answers must not keep Stop waiting.
         queue.asyncAfter(deadline: .now() + 1.5) {
@@ -108,6 +113,15 @@ final class Camera: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSampl
             let left = self.waiting.values
             self.waiting = [:]
             left.forEach { $0.give(.failure(CameraError.notRunning)) }
+        }
+    }
+
+    /// The picture on the screen on or off. On the session's queue, behind
+    /// a start or a stop: the screen's thread must never wait for those.
+    func showPreview(_ live: Bool) {
+        queue.async {
+            guard let connection = self.preview?.connection, connection.isEnabled != live else { return }
+            connection.isEnabled = live
         }
     }
 
