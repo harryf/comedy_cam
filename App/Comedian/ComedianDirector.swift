@@ -34,17 +34,29 @@ final class ComedianDirector: Director {
     }
     /// The name stays after the set while the same person stands there.
     private var encore = Encore()
-    private var told: (on: Act?, off: Onstage.Off?, at: Double) = (nil, nil, 0)
+    private var told: (on: Act?, off: Onstage.Off?, screen: String?, at: Double) = (nil, nil, nil, 0)
 
-    func heard(on: Act?, off: Onstage.Off?) {
-        told = (on, off, now)
+    /// A set was on since this Start: an end card is tonight's only then.
+    /// The tablet can still show last night's.
+    private var sawSet = false
+
+    func heard(on: Act?, off: Onstage.Off?, screen: String?) {
+        if on != nil { sawSet = true }
+        told = (on, off, screen, now)
         settle()
+    }
+
+    /// Before the show and in the break the people at the stage are guests.
+    /// A laughing room is believed over the tablet's card.
+    func held(_ cue: Cue, laughs: Int) -> String? {
+        Offstage.holds(screen: told.screen, named: onStage.map { !$0.isBetween } ?? false,
+                       laugh: cue == .laugh, laughs: laughs) ? Offstage.why : nil
     }
 
     private func settle(_ wear: Wear? = nil) {
         var off = told.off
         off?.ago += now - told.at
-        onStage = encore.who(on: told.on, off: off, wear: wear, time: now)
+        onStage = encore.who(on: told.on, off: off, wear: wear, time: now, over: sawSet && told.screen == "end")
     }
 
     /// Is anybody known to be the act right now? Between two sets nobody
@@ -82,7 +94,8 @@ final class ComedianDirector: Director {
          "face_rest": faceCue.rest, "face_memory": neutral.memory, "face_fewest": neutral.fewest, "photo_width": Int(photoWidth), "quick_bursts": quickBursts, "zoom_side": StageFraming.side,
          "zoom_over": StageFraming.over, "zoom_memory": StageZoom.memory, "zoom_rest": StageZoom.rest, "zoom_gain": StageZoom.gain,
          "close_visit": StageZoom.visit, "close_every": StageZoom.every, "close_lens": lenses.long ?? 0,
-         "encore": Encore.longest, "encore_same": Encore.same, "encore_pause": Encore.pause,
+         "hold_no_show": true, "hold_lively": Offstage.lively, "hold_window": Offstage.window, "host_same": Encore.hostSame,
+         "aim_aside": AimCheck.aside, "aim_off_level": AimCheck.offLevel, "encore": Encore.longest, "encore_same": Encore.same, "encore_pause": Encore.pause,
          "looks_per_second": 3, "zoom_pause": 1.5, "stage_x": stage.x, "stage_y": stage.y,
          "stage_marked": stage.marked]
     }
@@ -198,6 +211,7 @@ final class ComedianDirector: Director {
         let closeUp = somebody && !acts.inDoubt && !Roster.short(have, who: who, cut: .wide)
         sight.fit = framing.feed(time: time, box: near ? nil : glimpse.body, zoom: zoom, most: lenses.reach,
                                  lens: closeUp ? lenses.long : nil)
+        sight.aim = AimCheck.check(body: near ? nil : glimpse.body, zoom: zoom, mark: stage, most: lenses.reach).word
         sight.word = ready ? (onStage?.name ?? who.map { "Comedian \($0)" } ?? "On stage") : "Stage empty"
         sight.study = ["energy": (glimpse.energy * 100).rounded() / 100, "face": (lively * 100).rounded() / 100,
                        "near": near ? 1 : 0, "own": ((own ?? -1) * 100).rounded() / 100, "held": held ? 1 : 0, "fresh": acts.fresh ? 1 : 0, "visit": framing.visiting ? 1 : 0, "like": (acts.likeness * 100).rounded() / 100,

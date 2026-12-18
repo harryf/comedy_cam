@@ -48,7 +48,7 @@ struct ShowView: View {
                             show.mark(at: point)
                         }
                         .accessibilityLabel("The live picture. Tap the stage.")
-                    SightMarks(box: show.subjectBox, mark: show.stageMark)
+                    SightMarks(box: show.subjectBox, mark: show.stageMark, line: show.middleLine)
                 }
                 if wide {
                     if show.phase == .idle, !show.aiming { chooser.frame(width: side) }
@@ -144,9 +144,13 @@ struct ShowView: View {
             if show.aiming, show.stage == nil, Mode.ready(show.mode).aims {
                 return ("Tap the stage: banner, mic stand or back wall", .loud)
             }
+            // Badly aimed is worth saying even with Auto on: nobody will be
+            // there to see it later.
+            if show.armed, show.aiming, !show.aimWord.isEmpty, !show.aimWord.hasSuffix("Well aimed.") { return (show.aimWord, .loud) }
             if show.armed { return timer.live ? ("Auto: starts with the show", .good) : ("Auto: looking for the tablet", .wait) }
             guard show.aiming else { return ("", .quiet) }
             guard Mode.ready(show.mode).aims else { return ("This is what the camera sees", .quiet) }
+            if !show.aimWord.isEmpty { return (show.aimWord, show.aimWord.hasSuffix("Well aimed.") ? .good : .loud) }
             return ("Stage marked. \(show.stageWord.isEmpty ? "Looking" : show.stageWord). Then Start.", .good)
         case .countdown: return ("Put the phone in place. It starts once it stands still.", .loud)
         case .opening: return ("Starting", .wait)
@@ -675,11 +679,18 @@ struct CameraPreview: UIViewRepresentable {
 struct SightMarks: View {
     let box: CGRect?
     let mark: CGPoint?
+    /// The middle of the picture, top to bottom: the zoom grows from here.
+    var line: CGRect?
 
     var body: some View {
         GeometryReader { _ in
             ZStack(alignment: .topLeading) {
                 Color.clear
+                if let line {
+                    Rectangle().fill(Brand.cream.opacity(0.55))
+                        .frame(width: max(1.5, line.width), height: line.height)
+                        .offset(x: line.midX - 0.75, y: line.minY)
+                }
                 if let box {
                     RoundedRectangle(cornerRadius: Brand.tileRadius, style: .continuous)
                         .strokeBorder(Brand.yellow, lineWidth: 2)

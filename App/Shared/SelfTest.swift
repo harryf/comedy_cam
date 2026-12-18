@@ -97,7 +97,7 @@ enum SelfTest {
             let photos = past.photos.suffix(6).compactMap { try? Data(contentsOf: show.store.file($0, in: past)) }
             for round in 1...3 {
                 let from = Date()
-                let shots = await CrowdDirector.everywhere(photos)
+                let shots = await CrowdDirector.everywhere(photos).map(\.shot)
                 say("room round \(round): \(photos.count) photos in \(Int(Date().timeIntervalSince(from) * 1000)) ms, faces \(shots.map(\.faces.count)), pictures in them \(shots.map { Room.groups($0).count }), longest stall \(dog.take()) ms")
             }
             say("done")

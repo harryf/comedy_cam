@@ -159,6 +159,35 @@ public enum Onstage {
     }
 }
 
+/// The stage between shows. Before the first set and in the break the
+/// people in front of a stage camera are guests finding their seats: on
+/// 17 December 2026 they got 47 of 126 photos. So nothing is taken then.
+public enum Offstage {
+    /// The reason in the log.
+    public static let why = "no_show"
+
+    /// The card is not believed against a laughing room: a button on the
+    /// tablet is pressed late, or not at all. So many laughs in so many
+    /// seconds, and the show is taken to be on. On 17 December 2026 the
+    /// start card saw 2 laughs in 4 minutes; the break card 9 in its first
+    /// 3 minutes, with the host still talking, and 7 in 3 minutes later on,
+    /// when the second half had most likely begun with the card still up.
+    public static let lively = 3
+    public static let window = 120.0
+
+    /// `screen`: what the tablet shows, nil without a live link. `named`:
+    /// somebody known stands there, an act who stays on or the host.
+    /// `laugh`: the photo is asked for by a laugh of the room. `laughs`:
+    /// laughs begun in the last `window` seconds.
+    public static func holds(screen: String?, named: Bool, laugh: Bool = false, laughs: Int = 0) -> Bool {
+        switch screen {
+        case "idle", "start": return !laugh && laughs < lively
+        case "break": return !named && !laugh && laughs < lively
+        default: return false
+        }
+    }
+}
+
 /// Who the photos belong to while the timer is linked. A set ends on the
 /// timer when the button is pressed, but the comedian often stays for a
 /// last bit (two minutes of it on 15 December 2026). So the name stays for
@@ -177,6 +206,10 @@ public struct Encore: Sendable {
     /// show the act who stayed read 0.63 to 0.91, mostly over 0.75, and the
     /// host 0.2 to 0.68. A wrong name is worse than none.
     public static let same = 0.7
+    /// The host is looked for all evening, not for three minutes, and their
+    /// name opens the stage in the break: so the line is stricter. Two
+    /// people in dark tops have read 0.9 alike; this is no proof.
+    public static let hostSame = 0.8
     /// Looks that have a say, and for how many seconds.
     static let looks = 6
     static let recent = 3.0
@@ -185,23 +218,42 @@ public struct Encore: Sendable {
     private var worn: [(time: Double, wear: Wear)] = []
     private var clothes: Wear?
     private var lately: [(time: Double, like: Double)] = []
+    /// The host, as last seen in a set of their own. Between two sets and
+    /// after the last one it is mostly the host who stands there.
+    private var host: (act: Act, clothes: Wear)?
+    private var hostLately: [(time: Double, like: Double)] = []
 
     public init() {}
+
+    /// A host's set is over: what they wore is kept for the evening.
+    private mutating func remember(end: Double) {
+        guard let act, act.role == "host" else { return }
+        let sure = worn.filter { $0.time <= end - Self.margin }
+        if sure.count >= 10, let clothes = Wear.mean(sure.map(\.wear)) { host = (act, clothes) }
+    }
 
     /// `on`: who the timer says is on. `off`: the set that ended last, when
     /// none runs; both nil: no link, so no name. `wear`: what the person on
     /// stage wears in a new look, nil for nobody or no new look.
-    public mutating func who(on: Act?, off: Onstage.Off?, wear: Wear?, time: Double) -> Act? {
+    /// `over`: the tablet shows the end card. Whoever is not known then is
+    /// filed under between sets for as long as it takes, never by number.
+    public mutating func who(on: Act?, off: Onstage.Off?, wear: Wear?, time: Double, over: Bool = false) -> Act? {
         if let on {
-            if on.slot != act?.slot { act = on; worn = [] }
+            if on.slot != act?.slot { remember(end: time); act = on; worn = [] }
             clothes = nil
             lately = []
+            hostLately = []
             if let wear { worn.append((time, wear)) }
             if let first = worn.firstIndex(where: { time - $0.time <= Self.memory + Self.margin }), first > 0 { worn.removeFirst(first) }
             return on
         }
         guard let off else { return nil }
-        let nobody: Act? = off.ago <= Self.pause ? .between : nil
+        if clothes == nil, host?.act.slot != act?.slot { remember(end: time - off.ago) }
+        if let wear, let host { hostLately.append((time, wear.like(host.clothes))) }
+        hostLately = hostLately.filter { time - $0.time <= Self.recent }.suffix(Self.looks)
+        let hostLikes = hostLately.map(\.like).sorted()
+        let hostThere = hostLikes.count >= 3 && hostLikes[(hostLikes.count - 1) / 2] >= Self.hostSame
+        let nobody: Act? = hostThere ? host?.act : (over || off.ago <= Self.pause ? .between : nil)
         guard let act, act.slot == off.act.slot, off.ago <= Self.longest else { return nobody }
         if clothes == nil {
             let end = time - off.ago

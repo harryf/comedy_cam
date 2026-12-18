@@ -155,3 +155,51 @@ public enum StageFraming {
         return (min(most, max(1, now * grow)) * 10).rounded() / 10
     }
 }
+
+/// Says, before the show, whether the phone is pointed well. The zoom grows
+/// from the middle of the picture and the phone cannot turn, so a stage off
+/// to one side keeps the zoom short: on 17 December 2026 the performers
+/// stood at 0.6 across, the zoom stayed near 2x and the close cuts came out
+/// about 1,000 pixels tall.
+public struct AimCheck: Sendable, Equatable {
+    public enum Turn: String, Sendable { case left, right, up, down }
+    /// The zoom a body standing there now allows; nil with nobody seen.
+    public var reach: Double?
+    /// Which way to turn the phone; nil when it is pointed well.
+    public var turn: Turn?
+
+    /// The stage this far from the middle, sideways, is fine.
+    public static let aside = 0.05
+    /// A body's middle this far above or below the picture's is fine.
+    public static let offLevel = 0.1
+
+    /// `body`: the performer as seen at `zoom`, 0 to 1, origin top left.
+    /// `mark`: the stage as tapped, when nobody stands there yet.
+    public static func check(body: CGRect?, zoom: Double, mark: Stage?, most: Double) -> AimCheck {
+        if let body, body.height > 0 {
+            let plain = StageZoom.plain(body, zoom: zoom)
+            let need = StageZoom.need(plain, air: StageFraming.side)
+            let fit = min(StageFraming.fill / max(0.01, Double(plain.height)), need > 0.01 ? 0.5 / need : most)
+            let reach = (min(most, max(1, fit)) * 10).rounded() / 10
+            let dx = Double(plain.midX) - 0.5, dy = Double(plain.midY) - 0.5
+            if abs(dx) > aside { return AimCheck(reach: reach, turn: dx > 0 ? .right : .left) }
+            if abs(dy) > offLevel { return AimCheck(reach: reach, turn: dy > 0 ? .down : .up) }
+            return AimCheck(reach: reach, turn: nil)
+        }
+        guard let mark, mark.marked else { return AimCheck(reach: nil, turn: nil) }
+        let dx = Double(mark.point(at: 1).x) - 0.5
+        return AimCheck(reach: nil, turn: abs(dx) > aside ? (dx > 0 ? .right : .left) : nil)
+    }
+
+    /// For the screen, in a line.
+    public var word: String {
+        let far = reach.map { "Zoom reaches \($0 == $0.rounded() ? "\(Int($0))" : "\($0)")x. " } ?? ""
+        switch turn {
+        case .left: return far + "Turn the phone left: the stage belongs on the line."
+        case .right: return far + "Turn the phone right: the stage belongs on the line."
+        case .up: return far + "Tilt the phone up a little."
+        case .down: return far + "Tilt the phone down a little."
+        case nil: return reach == nil ? "" : far + "Well aimed."
+        }
+    }
+}

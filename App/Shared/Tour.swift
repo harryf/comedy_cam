@@ -188,12 +188,14 @@ struct TourView: View {
         show.aiming = true
         show.subjectBox = CGRect(x: 120, y: 250, width: 130, height: 330)
         show.stageMark = CGPoint(x: 185, y: 300)
+        show.middleLine = CGRect(x: 187, y: 0, width: 1.5, height: 812)
+        show.aimWord = AimCheck(reach: 2.1, turn: .right).word
         await pause()
         Tour.shoot("16-comedian-aiming-tall")
         show.stage = Stage(x: 0.5, y: 0.3, zoom: 1); show.stageWord = "Comedian 1"
         await pause()
         Tour.shoot("14-comedian-marked-tall")
-        show.aiming = false; show.stage = nil; show.subjectBox = nil; show.stageMark = nil; show.stageWord = ""
+        show.aiming = false; show.stage = nil; show.subjectBox = nil; show.stageMark = nil; show.stageWord = ""; show.aimWord = ""; show.middleLine = nil
         show.phase = .running; show.showTitle = "Comedy Brew"; show.laughs = 12; show.kept = 9; show.battery = 0.71
         show.stageWord = "Comedian 2"; show.level = 0.3; show.line = 0.55
         await pause()

@@ -135,7 +135,7 @@ public struct StageZoom: Sendable {
 
     /// How far from the middle of the picture a body reaches at 1x, with
     /// `air` kept at the sides and over the head.
-    static func need(_ box: CGRect, air: Double) -> Double {
+    public static func need(_ box: CGRect, air: Double) -> Double {
         let grow = 0.5 / (0.5 - air)
         return max(0.5 - Double(box.minX), Double(box.maxX) - 0.5, 0.5 - Double(box.minY)) * grow
     }

@@ -153,13 +153,20 @@ public struct ShowRecord: Codable, Identifiable, Sendable, Equatable {
 
 /// Keeps a show inside its photo allowance.
 public enum Budget {
+    /// Crowd photos every act keeps at least, of a half's allowance.
+    public static let each = 12
+
     /// Ids to delete so that at most `limit` photos stay: the ones worth
     /// least to the set first (see `Variety`), never a photo taken by hand.
     ///
     /// `worth` says what each photo is worth to the set. The allowance is
     /// for one part of the show (a half): only photos of the newest part go,
     /// so a loud second half does not push the first one out.
-    public static func over(_ photos: [PhotoRecord], limit: Int,
+    ///
+    /// `each`: an act with this many photos or fewer loses none while
+    /// another has more. On 17 December 2026 one act of four had 30 of a
+    /// half's crowd photos and another 7.
+    public static func over(_ photos: [PhotoRecord], limit: Int, each: Int = 0,
                             worth: ([PhotoRecord]) -> [String: Double] = Variety.values) -> [String] {
         let part = photos.map { $0.part ?? 1 }.max() ?? 1
         let photos = photos.filter { ($0.part ?? 1) == part }
@@ -170,7 +177,17 @@ public enum Budget {
         var gone: [String] = []
         while extra > 0 {
             let values = worth(left)
-            guard let weakest = left.filter({ !$0.byHand }).min(by: {
+            var may = left.filter { !$0.byHand }
+            if each > 0 {
+                var counts: [String: Int] = [:]
+                for photo in left { if let key = photo.act?.key { counts[key, default: 0] += 1 } }
+                let free = may.filter { photo in photo.act.map { (counts[$0.key] ?? 0) > each } ?? true }
+                // Everybody at the least or under it: whoever has most gives.
+                let most = counts.values.max() ?? 0
+                let richest = may.filter { photo in photo.act.map { counts[$0.key] == most } ?? false }
+                may = free.isEmpty ? (richest.isEmpty ? may : richest) : free
+            }
+            guard let weakest = may.min(by: {
                 let a = values[$0.id] ?? $0.score, b = values[$1.id] ?? $1.score
                 return a == b ? $0.taken < $1.taken : a < b
             }) else { break }

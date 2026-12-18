@@ -42,6 +42,10 @@ final class Show: ObservableObject {
     @Published var onStage = true
     /// The subject and the marked place, on the screen.
     @Published var subjectBox: CGRect?
+    /// Before the show: how well the phone is pointed, and the middle of
+    /// the picture as a line on the screen, where the stage belongs.
+    @Published var aimWord = ""
+    @Published var middleLine: CGRect?
     @Published var stageMark: CGPoint?
     /// The place marked with a tap. Nil: the middle of the picture.
     @Published var stage: Stage?
@@ -119,6 +123,16 @@ final class Show: ObservableObject {
     private var looksTape: Tape?
     private var stills: Stills?
     private var passed = Passed()
+    /// When the last laugh began, for the autopilot: a room that still
+    /// laughs is not at its break or its end yet.
+    private var lastLaugh: Double?
+    /// When the last few laughs began, for a mode that holds photos back
+    /// by the tablet's card: a laughing room is believed over the card.
+    private var laughTimes: [Double] = []
+    private var lively: Int {
+        let now = Date().timeIntervalSinceReferenceDate
+        return laughTimes.filter { now - $0 <= Offstage.window }.count
+    }
     private var bursts = 0
 
     /// Shots in one laugh: at least `fewest` even if the laugh is short,
@@ -173,7 +187,13 @@ final class Show: ObservableObject {
         case .countdown, .opening, .stopping: doing = .busy
         }
         let now = Date().timeIntervalSinceReferenceDate
-        guard let order = pilot.next(tabletSays, doing: doing, time: now) else { return }
+        let was = pilot.putOff
+        let order = pilot.next(tabletSays, doing: doing, time: now, laughed: lastLaugh)
+        // Putting a pause or a stop off is a decision too.
+        if let off = pilot.putOff, off != was, let show = record {
+            store.log(show, "auto", ["order": "put_off", "what": off.rawValue, "why": "laughing", "screen": timer.answer?.screen ?? ""])
+        }
+        guard let order else { return }
         let why: [String: Any] = ["order": order.rawValue, "screen": timer.answer?.screen ?? "", "link": timer.link.rawValue]
         if let show = record { store.log(show, "auto", why) }
         Task {
@@ -243,7 +263,7 @@ final class Show: ObservableObject {
     /// So this runs once a second during a show as well.
     private func tellDirector() {
         timerAsked = Date()
-        director.heard(on: timer.onStage(), off: timer.offStage())
+        director.heard(on: timer.onStage(), off: timer.offStage(), screen: timer.live ? timer.answer?.screen : nil)
     }
 
     private func noteTimer() {
@@ -357,6 +377,9 @@ final class Show: ObservableObject {
         lines.merge(["mode": director.mode.rawValue, "study": study, "sensitivity": sensitivity.rawValue,
                      "zoom_setting": zoom, "keep_per_laugh": keepPerLaugh, "photo_limit": photoLimit,
                      "countdown": countdown, "record_sound": recordSound, "shutter": Int(director.shutter),
+                     "auto_rest_after": Autopilot.restAfter, "auto_over_after": Autopilot.overAfter,
+                     "auto_rest_quiet": Autopilot.restQuiet, "auto_over_quiet": Autopilot.overQuiet,
+                     "auto_rest_longest": Autopilot.restLongest, "auto_over_longest": Autopilot.overLongest,
                      "burst_fewest": fewest, "burst_most": most, "burst_gap_ms": 280,
                      "trigger_on": trigger.on, "trigger_confirm": trigger.confirm, "trigger_hold": trigger.hold,
                      "trigger_longest": trigger.longest, "trigger_rest": trigger.rest,
@@ -539,6 +562,8 @@ final class Show: ObservableObject {
         looksTape?.close()
         looksTape = nil
         subjectBox = nil
+        aimWord = ""
+        middleLine = nil
         stageMark = nil
         stageWord = ""
         onStage = true
@@ -623,6 +648,8 @@ final class Show: ObservableObject {
         director.unwatch(camera)
         camera.stop()
         subjectBox = nil
+        aimWord = ""
+        middleLine = nil
         stageMark = nil
         stageWord = ""
         onStage = true
@@ -685,6 +712,9 @@ final class Show: ObservableObject {
         onStage = director.ready
         let angle = camera.angle
         subjectBox = sight.box.flatMap { camera.screen(native: Turn.native($0, angle: angle)) }
+        aimWord = aiming && phase == .idle ? sight.aim : ""
+        middleLine = aiming && phase == .idle && director.mode.aims
+            ? camera.screen(native: Turn.native(CGRect(x: 0.499, y: 0, width: 0.002, height: 1), angle: angle)) : nil
         if let stage {
             let p = stage.point(at: zoomNow)
             let dot = CGRect(x: p.x - 0.001, y: p.y - 0.001, width: 0.002, height: 0.002)
@@ -711,7 +741,7 @@ final class Show: ObservableObject {
         }
         guard let cue = sight.cue else { return }
         // A cue that leads to no photo is worth a line: it says why.
-        let why = phase != .running ? "not_running" : (moving ? "moving" : (music ? "music" : (burst != nil ? "busy" : nil)))
+        let why = phase != .running ? "not_running" : (moving ? "moving" : (music ? "music" : (director.held(cue, laughs: lively) ?? (burst != nil ? "busy" : nil))))
         if let why {
             if let show = record { store.log(show, "passed", ["cue": cue.rawValue, "why": why]) }
             return
@@ -854,10 +884,13 @@ final class Show: ObservableObject {
                 laughs += 1
                 store.log(show, "laugh", ["n": laughs, "level": sound.reaction, "laugh": sound.laugh,
                                           "cheer": sound.cheer, "line": trigger.on])
-                if burst == nil, director.ready {
+                lastLaugh = Date().timeIntervalSinceReferenceDate
+                laughTimes = (laughTimes + [lastLaugh ?? 0]).suffix(12)
+                let hold = director.held(.laugh, laughs: lively)
+                if burst == nil, director.ready, hold == nil {
                     burst = Task { await self.shootBurst(number: self.laughs, cue: .laugh) }
                 } else {
-                    store.log(show, "passed", ["cue": Cue.laugh.rawValue, "why": burst != nil ? "busy" : "nobody", "n": laughs])
+                    store.log(show, "passed", ["cue": Cue.laugh.rawValue, "why": hold ?? (burst != nil ? "busy" : "nobody"), "n": laughs])
                 }
             case .ended:
                 laughing = false

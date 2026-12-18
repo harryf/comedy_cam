@@ -37,7 +37,7 @@ Harry has no paid Apple developer account. The app is signed with his free Apple
 ## Commands
 
 ```sh
-scripts/test.sh                                   # tests (196)
+scripts/test.sh                                   # tests (223)
 swift run camlab listen <audio> --csv out.csv   # laughs the phone would hear
 swift run camlab auto out.csv [--scale 0.6]     # replay the automatic level
 swift run camlab replay lab-out/corpus/*.csv --quiet   # automatic level and music gate over many recordings
@@ -48,6 +48,8 @@ swift run camlab zoom <looks.jsonl>... [--lens 4]   # comedian mode: how often t
 scripts/pull.sh [show id | --list]                # phone unlocked: copy shows into lab-out/shows (photos, log, readings, small pictures)
 swift run camlab room <show folder> [--keep 30] [--out dir]   # crowd mode: what the old and the new rule would keep of a pulled show
 swift run camlab wear <photo>...                # comedian mode: how alike the people in the pictures look, pair by pair
+swift run camlab blocked <show folder>          # crowd mode: for each kept picture, the part of its cut with an arm or a body in front of it
+swift run camlab acts <show folder> [--keep 60] [--each 12]   # crowd mode: the kept photos weeded again, without and with the least for each act
 swift run camlab learn lab-out/shows/*          # per show: photos by trigger and their fate, passed over, near misses, score against the verdicts
 scripts/install.sh                                # build, sign, install on the plugged in iPhone
 scripts/selftest.sh [comedian|crowd] [aim [back]]|crowd] [aim]              # phone unlocked: start a show, stop at 4 s, print stop time, screen stalls and what was written for learning
@@ -110,6 +112,22 @@ I can run the tests, the lab, an iOS compile, an install and a launch (`xcrun de
 - `~/Jokebox/audio` with `~/Jokebox/jokebox.db` (project `~/Code/personal/jokebox`): his own sets recorded on the phone by the stage. Since October 2025 they are from the iPhone 15 Pro Max: 133 comedy recordings, 33 hours. Read only. To rebuild the lab copy: list `id` and `audio_path` of `sets` where `kind='comedy'` and `date>='2025-10-01'`, run `camlab listen <audio> --csv lab-out/corpus/<id>.csv` on each (about 2.5 minutes with 8 at a time), then `camlab replay`.
 - Nobody has marked the true laughs in those recordings. They show how a change behaves, not how right it is.
 - Ad results: `bun script/meta-insights.ts --days 90` in `~/Code/personal/inyourfacecomedy` (read only) writes `script/meta-out/insights-<date>.json`; ad pictures are in `meta-ads/creative/bank/<set>/<id>-post.png`, their photos named in `meta-ads/bank/*.yml`.
+
+## State on 18 December 2026
+
+Version 0.15.0 follows the Comedy Brew of 17 Dec (small room at ROBIN's, 15 Pro Max on the crowd, 18 Pro at the bar on the stage, both run by hand; pulled to `lab-out/shows`). Tested on the Mac and replayed on that show; not seen at a show.
+
+- **Guests taken for performers.** 78 of 126 stage photos were taken outside a set, 47 of them before the show and in the break. `Offstage.holds` (Lineup.swift) and `Director.held`: comedian mode takes nothing on the tablet's start and break cards, unless somebody known stands there, a laugh asks for the photo, or the room is lively (`Offstage.lively`, 3 laughs in 120 s: a late or missing press on the tablet must not cost a set). The reason `no_show` goes into `passed` lines.
+- **The host.** `Encore` keeps the host's clothes from their own set and names them between sets and after the end card; on tonight's end card nobody is numbered (`ComedianDirector.sawSet`: last night's card does not count). Host line `Encore.hostSame` 0.8. Made-up clothes only.
+- **The autopilot listens.** `Autopilot.next(laughed:)`: no pause and no stop while the room laughs (90 and 150 s of quiet, 5 and 20 minutes at most). `Show.lastLaugh`. An owed stop survives a reset or a lost tablet; `putOff` is logged.
+- **Pointing.** The performers stood at 0.6 across, so the zoom stayed near 2x. `AimCheck` (Stage.swift), `Sight.aim`, `Show.aimWord` and `middleLine`: a line down the picture and words on the aim screen.
+- **Crowd.** `Blockage` (an arm or body reaching in, by lost detail against the usual picture), `Room.alone` (one face alone needs 0.4), `Budget.each` (12 photos an act before a louder set may push them out).
+- When judging crowd photos by eye, cut them by `frame` in show.json first. The files are the whole photo; the gallery shows the cut. On 18 Dec the uncut files made it look as if the front row led every picture; 117 of 150 cuts were of the rows behind.
+
+- A second look (Max) on the diff found the hold without a way out, the lost stop, last night's end card and the dimmed lights reading as an arm. All fixed before the commit, with tests.
+- Open fault: the screen freezes 9 s right after Stop in most self-test runs on the 15 Pro Max, in 0.14.0 too (`ISA.md` C198).
+
+Open: `ISA.md` C189, C191, C194, C196, C198.
 
 ## State on 17 December 2026
 

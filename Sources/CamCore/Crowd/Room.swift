@@ -32,6 +32,10 @@ public enum Room {
     static let least = 0.022
     /// How much a part of the room fades with each photo it already has.
     public static let fade = 1.0
+    /// A picture of one face alone has to be worth this much. On 17
+    /// December 2026 two of 150 kept photos showed knees: one "face" each,
+    /// worth 0.2 and 0.3, while every real picture was worth 0.68 or more.
+    public static let alone = 0.4
     /// Laughing faces from which the whole room is a picture too.
     static let full = 8
 
@@ -166,10 +170,19 @@ public enum Room {
 
     /// The pictures of one burst worth keeping, at most one per photo and
     /// `keep` in all. `have`: the photos kept from this place so far.
-    public static func pick(_ shots: [ScoredShot], have: [Scene], keep: Int, floor: Double = 0.12) -> [Pick] {
+    /// `clear`: what is left of a picture's worth when something stands in
+    /// front of it (see `Blockage`), by photo and cut; 1 for nothing.
+    public static func pick(_ shots: [ScoredShot], have: [Scene], keep: Int, floor: Double = 0.12,
+                            clear: (Int, CGRect) -> Double = { _, _ in 1 }) -> [Pick] {
         var have = have
         var left = shots.enumerated().flatMap { i, shot in
-            groups(shot).filter { $0.score >= floor }.map { (pick: Pick(index: i, group: $0), scene: scene($0, in: shot)) }
+            groups(shot).map { group -> Group in
+                var group = group
+                group.score *= clear(i, group.cut)
+                return group
+            }
+            .filter { $0.score >= ($0.faces.count == 1 ? max(floor, alone) : floor) }
+            .map { (pick: Pick(index: i, group: $0), scene: scene($0, in: shot)) }
         }
         var picks: [Pick] = []
         while picks.count < keep {

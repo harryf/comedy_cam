@@ -24,7 +24,10 @@ The app opens upright on a welcome screen that offers **Crowd** and **Comedian**
 
 1. Stand the phone upright at the back of the room, facing the stage.
 2. The screen shows what the camera sees. Tap where the comedian will stand: the banner, the mic stand or the back wall. A yellow frame shows who the app follows. The zoom is automatic unless you choose a lens at the top left.
-3. Tap Start. Pause, Resume and Stop work as in crowd mode.
+3. Turn the phone until the stage stands on the line down the middle of the picture. The zoom grows from the middle, so a stage off to one side keeps the pictures wide. The status line says how far the zoom will reach and which way to turn.
+4. Tap Start. Pause, Resume and Stop work as in crowd mode.
+
+With the Stage Timer linked it takes no stage photos while the tablet shows its start card or the break: the people in front of the stage then are guests. A laughing room overrules the card (3 laughs in 2 minutes), in case nobody pressed the button on the tablet. Photos between sets and after the end card go to the host when it is the host who stands there.
 
 It takes photos when the crowd laughs, on a big gesture, when the performer pulls a face, and every 20 seconds in between, but only while somebody stands on the stage and no music plays. Of each performer it keeps the best four close pictures (chest and face) and four wide ones (whole body), from different moments. Both are cut from the same photo. For the close pictures a face that is doing something (a shout, a grin, raised brows) beats one that is only talking; the talking ones are kept when there is nothing better.
 
@@ -57,6 +60,8 @@ With the Stage Timer in use, an **Auto** switch stands on the crowd and comedian
 | The break | Pauses after 1 minute |
 | The second half | Goes on |
 | The end card | Stops after 2 minutes, then lets the phone lock |
+
+Since 0.15 it also listens to the room: while people still laugh, the break and the end have not come, whatever the tablet shows. It rests after 90 seconds without a laugh (5 minutes at most) and stops after 150 seconds without one (20 minutes at most).
 
 The buttons still work. Pause by hand holds until the evening moves on; Stop by hand ends Auto for that show. It runs one show each time you come in from the welcome screen or switch it on. In comedian mode tap the stage first. If the tablet cannot be reached for 3 minutes while the phone waits or rests, it starts by itself: too many photos are weeded, a missed half is gone.
 

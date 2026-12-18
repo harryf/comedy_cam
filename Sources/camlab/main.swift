@@ -99,6 +99,61 @@ func faces(_ args: [String]) throws {
     }
 }
 
+/// Crowd mode: how much of each kept picture of a pulled show had something
+/// in front of it, by the rule of `Blockage`, from the small copies of
+/// every burst. One line a photo: id, the part of its cut that is blocked.
+func blocked(_ args: [String]) throws {
+    guard let folder = args.first else { throw LabError.usage("blocked <show folder>") }
+    let home = URL(fileURLWithPath: folder)
+    let lines = try String(contentsOf: home.appendingPathComponent("log.jsonl"), encoding: .utf8).split(separator: "\n")
+    var blockage = Blockage()
+    var counted = 0, marked = 0
+    for line in lines {
+        guard let burst = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], burst["kind"] as? String == "burst",
+              let name = burst["frames"] as? String, !name.isEmpty, let shots = burst["shots"] as? Int else { continue }
+        func grid(_ shot: Int) -> Blockage.Grid? {
+            let file = home.appendingPathComponent("frames/\(name)-\(shot).jpg")
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1280] as CFDictionary) else { return nil }
+            return Blockage.Grid(image)
+        }
+        let ids = burst["ids"] as? [String] ?? [], kept = burst["kept"] as? [Int] ?? [], cuts = burst["cuts"] as? [[Double]] ?? []
+        for (n, id) in ids.enumerated() where n < kept.count && n < cuts.count && cuts[n].count == 3 {
+            guard let grid = grid(kept[n]) else { continue }
+            let cut = CGRect(x: cuts[n][0], y: cuts[n][1], width: cuts[n][2], height: cuts[n][2])
+            let share = blockage.share(grid, in: cut)
+            counted += 1
+            if share > Blockage.little { marked += 1 }
+            print("\(id)\t\((share * 1000).rounded() / 1000)\t\((Blockage.worth(share) * 100).rounded() / 100)")
+        }
+        // The burst teaches what is usual by its middle shot.
+        if let grid = grid(shots / 2) { blockage.learn(grid) }
+    }
+    FileHandle.standardError.write("\(counted) kept pictures judged, \(marked) with something in the way\n".data(using: .utf8)!)
+}
+
+/// Crowd mode: the kept photos of a pulled show weeded again down to
+/// `--keep` a half, without and with the least for each act.
+func acts(_ args: [String]) throws {
+    guard let folder = args.first else { throw LabError.usage("acts <show folder> [--keep 60] [--each 12]") }
+    let limit = Int(value("--keep", in: args) ?? "") ?? 60, least = Int(value("--each", in: args) ?? "") ?? Budget.each
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let show = try decoder.decode(ShowRecord.self, from: Data(contentsOf: URL(fileURLWithPath: folder).appendingPathComponent("show.json")))
+    for each in [0, least] {
+        var kept: [PhotoRecord] = []
+        for photo in show.photos.sorted(by: { $0.taken < $1.taken }) {
+            kept.append(photo)
+            let gone = Set(Budget.over(kept, limit: limit, each: each, worth: Room.values))
+            kept.removeAll { gone.contains($0.id) }
+        }
+        var counts: [String: Int] = [:]
+        for photo in kept { counts["\(photo.part ?? 1) \(photo.act?.tag ?? "nobody")", default: 0] += 1 }
+        print("least \(each) an act, \(limit) a half: " + counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+    }
+}
+
 /// Crowd mode: what the show would have kept, by the faces in front (the
 /// rule until 0.13) and by the whole room (since 0.14), from the photos of
 /// a pulled show. `--keep` is the allowance per half.
@@ -530,6 +585,8 @@ do {
     case "listen": try listen(Array(arguments.dropFirst()))
     case "faces": try faces(Array(arguments.dropFirst()))
     case "room": try room(Array(arguments.dropFirst()))
+    case "blocked": try blocked(Array(arguments.dropFirst()))
+    case "acts": try acts(Array(arguments.dropFirst()))
     case "look": try look(Array(arguments.dropFirst()))
     case "auto": try auto(Array(arguments.dropFirst()))
     case "replay": try replay(Array(arguments.dropFirst()))
@@ -537,7 +594,7 @@ do {
     case "wear": try wear(Array(arguments.dropFirst()))
     case "zoom": try zoom(Array(arguments.dropFirst()))
     case "learn": try learn(Array(arguments.dropFirst()))
-    default: throw LabError.usage("listen <audio> | replay <csv>... | auto <csv> | faces <image>... | look <photo> --out <file> | stage <image>... [--out <folder>] [--mark x,y] | zoom <looks.jsonl>... [--lens 4] [--most 8] | learn <show folder>...")
+    default: throw LabError.usage("listen <audio> | replay <csv>... | auto <csv> | faces <image>... | look <photo> --out <file> | stage <image>... [--out <folder>] [--mark x,y] | zoom <looks.jsonl>... [--lens 4] [--most 8] | learn <show folder>... | blocked <show folder> | acts <show folder> [--keep 60] [--each 12]")
     }
 } catch LabError.usage(let text) {
     FileHandle.standardError.write("usage: camlab \(text)\n".data(using: .utf8)!)

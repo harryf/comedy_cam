@@ -22,7 +22,11 @@ protocol Director: AnyObject {
     var onStage: Act? { get }
     /// What the timer says: who is on, or the set that ended last. The
     /// show says it about once a second. Both nil without the timer.
-    func heard(on: Act?, off: Onstage.Off?)
+    /// `screen`: what the tablet shows, nil without a live link.
+    func heard(on: Act?, off: Onstage.Off?, screen: String?)
+    /// Why no photo is wanted right now, whatever happens: nil when photos
+    /// are wanted. It goes into the log with the cue that was passed over.
+    func held(_ cue: Cue, laughs: Int) -> String?
     /// The place marked with a tap, for a mode that aims.
     var stage: Stage { get set }
     /// The slowest shutter allowed, as a part of a second (60 is 1/60 s).
@@ -96,6 +100,8 @@ struct Sight {
     var cue: Cue?
     /// The mode wants this zoom, when the zoom is left to it.
     var fit: Double?
+    /// How well the phone is pointed, for the screen before the show.
+    var aim = ""
     /// What the mode measured in this look, for the show's notes.
     var study: [String: Double] = [:]
 }

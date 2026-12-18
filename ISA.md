@@ -1,12 +1,12 @@
 ---
 phase: climbing
-progress: 103/187
+progress: 110/198
 task: iPhone app photographing comedy shows: the laughing audience (built), the comedian (next)
 slug: crowd-camera
 project: crowd-camera
 started: 2026-12-11T11:45:00+01:00
-updated: 2026-12-17T12:30:00+01:00
-iteration: 10
+updated: 2026-12-18T10:20:00+01:00
+iteration: 11
 ---
 
 ## Problem
@@ -40,6 +40,8 @@ Choosing, cropping or captioning photos for ads (the bank tools do that). Import
 
 Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no images and we stop, we can delete it again (to avoid mess in the folder)." "in settings a can select a calendar to use and if the time range is about right, the folder for the show gets the name of the show and the time it starts. If I start and stop recording multiple times in the time range, it should append to the existing folder). Otherwise - if nothing matches the calendar - it reverts to a sensible default naming (basically what it has now)." Slack: "1 hour before and up to 2 hours after the show (if there are no other shows around the same time)"; title: "stripping any emojis and anything between square brackets including the brackets". "I want it to be possible to share via Airdrop and otherwise without necessarily save the photos to the photo app on my phone". "Once we've done the post processing of the images and airdropped them, it could be I want to delete the folder in the app and all the photos on the phone".
 
+Round 11 (18 Dec, after the Comedy Brew of 17 Dec in the small room at ROBIN's), Harry: "have a look at the pictures and see what you can learn from them with which we might adjust the app", then, on six proposed changes: "OK great let's make those changes".
+
 ## Claims
 
 - [x] C168: Replayed on the first real show, the zoom moves less than half as often and takes back under a tenth of its moves within 5 s (703 and 281 before). Probe: `camlab zoom looks-*.jsonl --lens 4`: 273 and 25.
@@ -62,6 +64,18 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 - [x] C185: On last night's photos the new choice shows more of the room than the old one. Probe: `camlab room`, the contact sheets looked at.
 - [ ] C186: The same at a show, where whole bursts are judged. Probe: the pulled show, and `judge_ms` in the burst lines.
 - [ ] C187: Each half keeps its own 150. Probe: the pulled show, `part` of the photos.
+- [x] C188: With the tablet on its start or break card, comedian mode takes no photo unless somebody known stands there; without a live link nothing is held; a laugh, or 3 laughs in 2 minutes, open the stage against the card. Probe: `NoShowTests`, with the laugh times of both cards of 17 Dec; `Show.tellDirector` passes no screen without a live link (read).
+- [ ] C189: At a show no stage photo is kept from before the first set or from the break crowd. Probe: the pulled show, kept photos by the tablet's screen, and `passed` lines with `no_show`.
+- [x] C190: The host between sets and after the end card gets the host's name, a stranger does not, and on the end card nobody is numbered. Probe: `HostTests` (made-up clothes).
+- [ ] C191: The same at a show, right by eye. Probe: the pulled show, photos named for the host outside the host's sets.
+- [x] C192: The autopilot neither pauses nor stops while the room laughs, and does both in the end. Probe: `StillLaughingTests`, on the laugh times of 17 Dec: stop 150 s after the last laugh, where the old rule stopped ten minutes early.
+- [x] C193: The aim check says which way to turn the phone and how far the zoom reaches, the same at any zoom. Probe: `AimTests`, with the body as it stood on 17 Dec.
+- [ ] C194: On the aim screen the line stands in the middle of the live picture and the words are right. Probe: Harry's eyes (the tour shows the words, read 18 Dec, but no live picture and no line).
+- [x] C195: An arm or a body reaching into the picture is found and people moving in their seats are not. Probe: `BlockageTests`; `camlab blocked` on the show of 17 Dec, 19 of 150 marked (20 after the lighting fix), the 32 highest read on a contact sheet.
+- [ ] C196: At a show fewer kept crowd photos have something in the way. Probe: the pulled show, `blocked` in the burst lines, a contact sheet of the cuts.
+- [x] C197: One face alone needs 0.4, and every act keeps 12 crowd photos before a louder set may push them out. Probe: `BlockageTests.oneFaceAloneHasToBeAGoodOne`, `EachActTests`, `camlab acts` on the show of 17 Dec.
+- [ ] C198: Stop does not freeze the screen. Found 18 Dec with `selftest.sh comedian` on the 15 Pro Max (later also on the 18 Pro): the screen's thread stalls for 9 s right after Stop in 4 of 5 runs of 0.14.0 and 5 of 7 of 0.15.0 (tablet not on the network). Cause not found. Probe: the same self-test, ten runs, no stall over 0.5 s.
+- [x] A8: Anti: a lost tablet never keeps the stage phone from taking photos. Probe: `NoShowTests`, screen nil holds nothing.
 
 - [x] C1: Apple's sound classifier offers laughter, applause and cheering classes on this OS.
 - [x] C2: On a real set recording with the comedian on the PA, the listener finds laughs where Harry's own notes put them and none in a stretch he marked as setup.
@@ -252,6 +266,12 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 
 ## Decisions
 
+- 2026-12-18 (0.15.0) The sixth change proposed to Harry ("let the back rows lead more often") was dropped: the finding was wrong. It came from looking at the uncut files; cut by `frame`, 117 of the 150 crowd photos already show the rows behind and 18 the whole room. In its place: the lone face floor, for two kept photos of knees found on the cut sheets.
+- 2026-12-18 Blockage counts only patches that reach in from a side or the top. Counting every changed cell marked 80 of 150 photos and mixed clean with blocked ones by eye. A fist held up in the middle is not found (tried: large patches away from the edge, no gain on this show, taken out).
+- 2026-12-18 The break waits for 90 s without a laugh, not 60: after the break card of 17 Dec two laughs lay 62 s apart with more to come.
+- 2026-12-18 The host is named by the same likeness line as an act who stays (0.7). Not replayed on a show: the looks log does not hold what people wore.
+- 2026-12-18 Second look by Max on the diff before the commit (logic that runs a live show). Verdict: concerns. Fixed on it: the hold had no way out when the tablet is pressed late (now a laughing room opens it), a stop put off was lost when the tablet was reset or packed away, last night's end card filed a whole show under between sets, the host line was as loose as the encore line (now 0.8), dimmed lights read as an arm, the aim words hid behind the Auto line, and blockage, lone faces and the autopilot's putting off left no log line. Not taken: a pause put off is not kept when the tablet is lost (a running show runs on, as before).
+
 - 2026-12-16 First real show (15 Dec, both phones) read, 0.12.0 made from it. Names: holding the name by the clothing number was tried first and named the host 11 times out of 22, so a fixed memory of the set's clothes replaced it. Loudness was tested as a sign of a better crowd photo and says nothing (rank correlation 0.03 over 232 laughs; the classifier's peak 0.06), so laughs are not thinned by it. Battery is not driven by the number of photos (874 cost the crowd phone 50%, 2,338 the stage phone 35%), so nothing caps bursts in a loud room. Clothes cannot tell an audience member from the act during a set (likeness 0.6 to 0.85 to the act's own photos), so a wrong subject can still be kept.
 - 2026-12-12 Stage Timer link (Harry: "We need a good approach to connect the IYF Cam app to the comedy timer - perhaps it could also use the QR code? Or perhaps you have a better idea? In general (especially for testing purposes) being connected to the timer is a better source of truth than the calendar"): the tablet is found by Bonjour with no setup, since reading needs no key; the QR code and a typed address are the way round a WiFi that hides devices (ROBIN's did in November). Names also come from the timer's log after the show, so a dropped link costs nothing. The timer's name wins over the calendar's. Off by default so the local network prompt comes when he switches it on. No second look by another agent: read only link, no publish.
 - 2026-12-11 Harry chose: native app, fixed by the stage on battery, Photos album.
@@ -300,6 +320,8 @@ Round 6 (11 Dec, evening), Harry: "If a show folder is created but contains no i
 - 17 Dec 2026 (0.14.0): Stop by hand ends Auto until the mode is entered again, so nothing starts in a pocket.
 
 ## Verification
+
+- 18 Dec 2026, 0.15.0: 223 tests pass (27 new in `BrewTests`). iOS build without warnings of our own. On the 15 Pro Max: self-test in both modes (build 29, settings line written), `room` 6 photos in 1.2 to 1.5 s (as before the grid was added), tour pictures 14 and 16 read. `camlab blocked` and `camlab acts` run on the show of 17 Dec. On the 18 Pro the same self-tests; the 9 s stall after Stop showed there too, in one of two comedian runs.
 
 - 17 Dec 2026, 0.14.0: `crowd turn` before the fix 90 then 0 on both phones, after it 0 and 0. `crowd auto`: start 1 s after the set, pause 61 s after the break, resume 1 s after the set, stop 2 minutes after the end card. `room`: 6 photos in 0.9 to 2.5 s. 196 tests pass.
 
